@@ -1,0 +1,33 @@
+{
+    "config": {
+        "difficulty_filter": "Mixed",
+        "mode_name": "Light Review",
+        "preset_name": "Light Review",
+        "question_count": 1,
+        "selected_categories": [
+            "Arrays & Hashing",
+            "Math & Geometry",
+            "Sliding Window",
+            "Two Pointers"
+        ],
+        "timer_minutes": 15
+    },
+    "date": "05-04-2026",
+    "elapsed_seconds": 768,
+    "ended_at": "2026-04-05T17:52:05",
+    "questions": [
+        {
+            "category": "Arrays & Hashing",
+            "difficulty": "Medium",
+            "leetcode_url": "https://leetcode.com/problems/top-k-frequent-elements",
+            "neetcode_url": "https://neetcode.io/problems/top-k-elements-in-list",
+            "repo_path": "Data Structures & Algorithms/top-k-elements-in-list",
+            "result": "solved messy",
+            "slug": "top-k-elements-in-list",
+            "solved": true,
+            "title": "Top K Frequent Elements"
+        }
+    ],
+    "session_number": 1,
+    "started_at": "2026-04-05T17:39:16"
+}
