@@ -1,0 +1,18 @@
+# Build output
+build/
+.qt/
+
+# Editor and OS noise
+.vscode/
+.DS_Store
+
+# Local-only metadata dump (about 20 MB), required to run the reviewer app.
+# Regenerate or copy it into the repo root before building.
+leetcode_questions.json
+
+# Reviewer app runtime state
+Review sessions/.server.json
+
+# Python
+__pycache__/
+*.pyc
