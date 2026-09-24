@@ -4,9 +4,14 @@
 #include "web_app_server.h"
 #include "web_bridge.h"
 
+#include <QCoreApplication>
+#include <QDateTime>
 #include <QDesktopServices>
 #include <QDir>
+#include <QFile>
 #include <QHBoxLayout>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QLabel>
 #include <QMessageBox>
 #include <QPushButton>
@@ -20,7 +25,7 @@ MainWindow::MainWindow(QString repoRoot, QWidget *parent)
     : QMainWindow(parent)
     , m_repoRoot(std::move(repoRoot))
 {
-    setWindowTitle("NeetCode Reviewer");
+    setWindowTitle("dojo reviewer");
     resize(560, 320);
 
     m_bridge = new WebBridge(m_repoRoot, this);
@@ -28,16 +33,18 @@ MainWindow::MainWindow(QString repoRoot, QWidget *parent)
 
     QString errorMessage;
     if (!m_server->start(&errorMessage)) {
-        QMessageBox::critical(this, "NeetCode Reviewer", QStringLiteral("Could not start local app server.\n\n%1").arg(errorMessage));
+        QMessageBox::critical(this, "dojo reviewer", QStringLiteral("Could not start local app server.\n\n%1").arg(errorMessage));
         return;
     }
+
+    writeServerStateFile();
 
     auto *central = new QWidget(this);
     auto *layout = new QVBoxLayout(central);
     layout->setContentsMargins(24, 24, 24, 24);
     layout->setSpacing(14);
 
-    auto *title = new QLabel("NeetCode Reviewer", central);
+    auto *title = new QLabel("dojo reviewer", central);
     title->setStyleSheet("font-size: 28px; font-weight: 700;");
     layout->addWidget(title);
 
@@ -69,6 +76,29 @@ MainWindow::MainWindow(QString repoRoot, QWidget *parent)
     connect(quitButton, &QPushButton::clicked, this, &QWidget::close);
 
     QDesktopServices::openUrl(m_server->baseUrl());
+}
+
+void MainWindow::writeServerStateFile()
+{
+    const QString sessionsRoot = AppPaths::sessionsRoot(m_repoRoot);
+    QDir().mkpath(sessionsRoot);
+
+    const QString statePath = QDir(sessionsRoot).filePath(QStringLiteral(".server.json"));
+
+    QJsonObject state;
+    state["pid"] = static_cast<qint64>(QCoreApplication::applicationPid());
+    state["port"] = m_server->baseUrl().port();
+    state["url"] = m_server->baseUrl().toString();
+    state["startedAt"] = QDateTime::currentDateTime().toString(Qt::ISODate);
+
+    QFile stateFile(statePath);
+    if (stateFile.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+        stateFile.write(QJsonDocument(state).toJson(QJsonDocument::Compact));
+    }
+
+    connect(qApp, &QCoreApplication::aboutToQuit, this, [statePath] {
+        QFile::remove(statePath);
+    });
 }
 
 } // namespace Reviewer

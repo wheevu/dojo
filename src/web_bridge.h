@@ -38,6 +38,7 @@ private:
     TestGenerator m_testGenerator;
     SessionStore m_sessionStore;
     QList<Question> m_questions;
+    QList<Question> m_fullCatalog;
     bool m_catalogLoaded = false;
     TestConfig m_activeConfig;
     QList<Question> m_activeQuestions;

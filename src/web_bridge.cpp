@@ -93,27 +93,77 @@ QVariantMap WebBridge::generateTest(const QVariantMap &configMap)
         return {{"ok", false}, {"error", errorMessage}};
     }
 
-    const TestConfig config = configFromMap(configMap, &errorMessage);
-    if (!errorMessage.isEmpty()) {
-        return {{"ok", false}, {"error", errorMessage}};
-    }
+    const QVariantList requestedSlugs = configMap.value("slugs").toList();
 
-    const TestGenerator::GenerationResult result = m_testGenerator.generate(m_questions, config);
-    if (!result.ok) {
-        return {{"ok", false}, {"error", result.errorMessage}, {"matchedCount", result.matchedCount}};
+    TestConfig config;
+    QList<Question> selected;
+
+    if (requestedSlugs.isEmpty()) {
+        config = configFromMap(configMap, &errorMessage);
+        if (!errorMessage.isEmpty()) {
+            return {{"ok", false}, {"error", errorMessage}};
+        }
+
+        const TestGenerator::GenerationResult result = m_testGenerator.generate(m_questions, config);
+        if (!result.ok) {
+            return {{"ok", false}, {"error", result.errorMessage}, {"matchedCount", result.matchedCount}};
+        }
+
+        selected = result.questions;
+    } else {
+        QHash<QString, Question> bySlug;
+        for (const Question &question : m_fullCatalog) {
+            bySlug.insert(question.slug, question);
+        }
+
+        QStringList missing;
+        for (const QVariant &value : requestedSlugs) {
+            const QString slug = value.toString().trimmed();
+            if (slug.isEmpty()) {
+                continue;
+            }
+
+            const auto it = bySlug.constFind(slug);
+            if (it == bySlug.constEnd()) {
+                missing << slug;
+                continue;
+            }
+            selected.append(it.value());
+        }
+
+        if (!missing.isEmpty()) {
+            return {{"ok", false}, {"error", QStringLiteral("Unknown problem slug(s): %1").arg(missing.join(", "))}};
+        }
+        if (selected.isEmpty()) {
+            return {{"ok", false}, {"error", QStringLiteral("No problems requested.")}};
+        }
+
+        config.modeName = QStringLiteral("Coached");
+        config.presetName = QStringLiteral("Coached");
+        config.timerMinutes = std::max(1, configMap.contains("timerMinutes") ? configMap.value("timerMinutes").toInt() : 30);
+        config.questionCount = selected.size();
+        config.difficultyFilter = QStringLiteral("Mixed");
+
+        QStringList categories;
+        for (const Question &question : selected) {
+            if (!categories.contains(question.category)) {
+                categories.append(question.category);
+            }
+        }
+        config.selectedCategories = categories;
     }
 
     m_activeConfig = config;
-    m_activeQuestions = result.questions;
+    m_activeQuestions = selected;
     m_activeStartedAt = QDateTime::currentDateTime();
 
     QVariantList questions;
-    for (const Question &question : result.questions) {
+    for (const Question &question : selected) {
         questions.append(questionToMap(question));
     }
 
     return {{"ok", true},
-            {"matchedCount", result.matchedCount},
+            {"matchedCount", selected.size()},
             {"config", testConfigToMap(config)},
             {"questions", questions},
             {"startedAt", m_activeStartedAt.toString(Qt::ISODate)}};
@@ -212,6 +262,29 @@ bool WebBridge::ensureCatalog(QString *errorMessage)
     }
 
     std::sort(m_questions.begin(), m_questions.end(), [](const Question &left, const Question &right) {
+        return left.title.toLower() < right.title.toLower();
+    });
+
+    QHash<QString, Question> solvedBySlug;
+    for (const Question &question : scanned) {
+        solvedBySlug.insert(question.slug, question);
+    }
+
+    m_fullCatalog.clear();
+    for (const Question &metadata : m_metadataCatalog.allQuestions()) {
+        Question question = metadata;
+        const auto solvedIt = solvedBySlug.constFind(question.slug);
+        if (solvedIt != solvedBySlug.constEnd()) {
+            question.solved = true;
+            question.repoPath = solvedIt->repoPath;
+            question.submissionCount = solvedIt->submissionCount;
+        } else {
+            question.solved = false;
+        }
+        m_fullCatalog.append(question);
+    }
+
+    std::sort(m_fullCatalog.begin(), m_fullCatalog.end(), [](const Question &left, const Question &right) {
         return left.title.toLower() < right.title.toLower();
     });
 

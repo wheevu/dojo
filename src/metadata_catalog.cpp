@@ -135,6 +135,11 @@ bool MetadataCatalog::load(const QString &neetcodePath, const QString &leetcodeP
     return true;
 }
 
+QList<Question> MetadataCatalog::allQuestions() const
+{
+    return m_neetcodeMetadata.values();
+}
+
 Question MetadataCatalog::enrich(const Question &scannedQuestion) const
 {
     Question enriched = scannedQuestion;

@@ -325,9 +325,9 @@
         </div>
         <div class="meta-row">
           <span class="badge">${escapeHtml(question.category)}</span>
-          <span class="badge">Solved in repo</span>
+          <span class="badge">${question.solved ? 'Solved in repo' : 'New problem'}</span>
         </div>
-        <div class="mono">${escapeHtml(question.repoPath)}</div>
+        ${question.repoPath ? `<div class="mono">${escapeHtml(question.repoPath)}</div>` : ''}
         <div class="button-row">
           <button class="button button--primary" data-action="open-url" data-url="${escapeHtml(question.neetcodeUrl)}">Open NeetCode</button>
           ${question.leetcodeUrl ? `<button class="button button--secondary" data-action="open-url" data-url="${escapeHtml(question.leetcodeUrl)}">Open LeetCode</button>` : ''}
@@ -385,7 +385,7 @@
             </div>
             <div class="meta-row">
               <span class="badge">${escapeHtml(question.category)}</span>
-              <span class="mono">${escapeHtml(question.repoPath)}</span>
+              ${question.repoPath ? `<span class="mono">${escapeHtml(question.repoPath)}</span>` : ''}
             </div>
             <div class="results-status">
               ${['solved clean', 'solved messy', 'partial', 'failed']
@@ -611,10 +611,14 @@
       selectedCategories: selectedCategoriesArray(),
     };
 
+    await applyGeneratedTest(payload);
+  }
+
+  async function applyGeneratedTest(payload) {
     const response = await callBridge('generateTest', payload);
     if (!response.ok) {
       showToast(response.error || 'Could not generate the review test.', 'error');
-      return;
+      return false;
     }
 
     state.currentTest = {
@@ -625,7 +629,30 @@
     };
     state.results = Object.fromEntries(response.questions.map((question) => [question.slug, 'partial']));
     state.currentView = 'test';
-    render();
+    return true;
+  }
+
+  async function applyPreparedTestFromUrl() {
+    const params = new URLSearchParams(window.location.search);
+    const slugParam = params.get('slugs');
+    if (!slugParam) return false;
+
+    const slugs = slugParam
+      .split(',')
+      .map((slug) => slug.trim())
+      .filter(Boolean);
+    if (!slugs.length) return false;
+
+    const minutes = Number(params.get('minutes') || 30);
+    const started = await applyGeneratedTest({
+      modeType: 'custom',
+      slugs,
+      timerMinutes: Number.isFinite(minutes) && minutes > 0 ? minutes : 30,
+      questionCount: slugs.length,
+    });
+
+    window.history.replaceState({}, '', window.location.pathname);
+    return started;
   }
 
   async function saveSession() {
@@ -756,6 +783,9 @@
     state.bootstrap = await callBridge('bootstrap');
     state.history = state.bootstrap.history || [];
     state.selectedCategories = new Set((state.bootstrap.categories || []).map((item) => item.name));
+    if (state.bootstrap.ok) {
+      await applyPreparedTestFromUrl();
+    }
     render();
   }
 

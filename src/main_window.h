@@ -17,6 +17,8 @@ public:
     explicit MainWindow(QString repoRoot, QWidget *parent = nullptr);
 
 private:
+    void writeServerStateFile();
+
     QString m_repoRoot;
     WebBridge *m_bridge = nullptr;
     WebAppServer *m_server = nullptr;
