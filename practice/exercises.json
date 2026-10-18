@@ -1,0 +1,132 @@
+{
+  "version": 1,
+  "exercises": [
+    {
+      "id": "D01",
+      "title": "One value, three names",
+      "summary": "Follow an integer through a pointer, a reference, and a function call.",
+      "prompt": "Write every line printed by this program, in order. Give only the output, not an explanation.",
+      "code": "#include <iostream>\n\nint twice(int value) {\n  std::cout << \"inside\\n\";\n  value += 10;\n  return value * 2;\n}\n\nint main() {\n  int x = 3;\n  int* pointer = &x;\n  int& alias = x;\n  std::cout << x << \"\\n\";\n  *pointer = 5;\n  std::cout << x << \"\\n\";\n  alias = 7;\n  std::cout << x << \"\\n\";\n  std::cout << twice(x) << \"\\n\";\n  std::cout << x << \"\\n\";\n}",
+      "answerKind": "output",
+      "starter": "",
+      "placeholder": "One output line per line",
+      "expectedOutput": "3\n5\n7\ninside\n34\n7",
+      "explanation": "The pointer and reference both name x, so their assignments update the same integer. The function gets a separate value copy: it adds ten to its local parameter and returns 34, while x remains 7. The function prints inside before its return value is printed.",
+      "checklist": [
+        "Track pointer writes and reference writes as changes to x.",
+        "The function parameter is a copy, so its change does not reach x.",
+        "The function's own print happens before the caller prints its return value."
+      ]
+    },
+    {
+      "id": "D01b",
+      "title": "Copy or borrow",
+      "summary": "Read constructor and destructor traces for two parameter types.",
+      "prompt": "Write the complete output of the program. The answer is the output only.",
+      "code": "#include <iostream>\n\nstruct Token {\n  int value;\n  explicit Token(int n) : value(n) { std::cout << \"make \" << value << \"\\n\"; }\n  Token(const Token& other) : value(other.value) { std::cout << \"copy \" << value << \"\\n\"; }\n  ~Token() { std::cout << \"drop \" << value << \"\\n\"; }\n};\nvoid by_value(Token item) { std::cout << \"use \" << item.value << \"\\n\"; }\nvoid by_borrow(const Token& item) { std::cout << \"use \" << item.value << \"\\n\"; }\nint main() {\n  Token original{4};\n  std::cout << \"value call\\n\";\n  by_value(original);\n  std::cout << \"borrow call\\n\";\n  by_borrow(original);\n  std::cout << \"done\\n\";\n}",
+      "answerKind": "output",
+      "starter": "",
+      "placeholder": "One output line per line",
+      "expectedOutput": "make 4\nvalue call\ncopy 4\nuse 4\ndrop 4\nborrow call\nuse 4\ndone\ndrop 4",
+      "explanation": "The by-value parameter is a distinct Token, so its copy constructor runs before the function body and its destructor runs when the call ends. The const reference binds to original and creates no Token. original is destroyed when main ends.",
+      "checklist": [
+        "Identify which parameter creates a second Token.",
+        "Place parameter destruction at the end of the call.",
+        "A const reference borrows original and adds no construction or destruction."
+      ]
+    },
+    {
+      "id": "D01c",
+      "title": "Leaving nested scopes",
+      "summary": "Trace object lifetimes through nested blocks and an early return.",
+      "prompt": "Write the program's output in order. Include every enter and leave line.",
+      "code": "#include <iostream>\nstruct Marker { const char* name; Marker(const char* n) : name(n) { std::cout << \"enter \" << name << \"\\n\"; } ~Marker() { std::cout << \"leave \" << name << \"\\n\"; } };\nbool work(bool stop) {\n  Marker outer{\"outer\"};\n  { Marker inner{\"inner\"}; if (stop) return false; }\n  Marker tail{\"tail\"};\n  return true;\n}\nint main() { bool first = work(true); std::cout << \"result \" << first << \"\\n\"; std::cout << \"-- next --\\n\"; bool second = work(false); std::cout << \"result \" << second << \"\\n\"; }",
+      "answerKind": "output",
+      "starter": "",
+      "placeholder": "One output line per line",
+      "expectedOutput": "enter outer\nenter inner\nleave inner\nleave outer\nresult 0\n-- next --\nenter outer\nenter inner\nleave inner\nenter tail\nleave tail\nleave outer\nresult 1",
+      "explanation": "The inner block ends before tail is constructed on the normal path. On the early return, both inner and outer scopes are exited, so inner is destroyed first, then outer. On the normal path tail dies before outer because it was constructed later.",
+      "checklist": [
+        "Destruction follows reverse construction order within each exiting scope.",
+        "An early return exits nested scopes too.",
+        "On the normal path, inner ends before tail is constructed."
+      ]
+    },
+    {
+      "id": "D02",
+      "title": "Keep a vector view valid",
+      "summary": "Repair a stale view after a vector growth operation.",
+      "prompt": "The program saves a pointer to an element, then grows the vector. Repair it so it safely prints the original first value followed by the new final value, each on its own line. Submit the complete program. Do not rely on the original pointer remaining valid.",
+      "code": "#include <iostream>\n#include <vector>\nint main() {\n  std::vector<int> values{10, 20};\n  int* first = &values[0];\n  values.push_back(30);\n  std::cout << *first << \"\\n\";\n  std::cout << values.back() << \"\\n\";\n}",
+      "answerKind": "code",
+      "starter": "#include <iostream>\n#include <vector>\nint main() {\n  std::vector<int> values{10, 20};\n  // Repair the lifetime of the element reference.\n  values.push_back(30);\n  std::cout << /* first value */ << \"\\n\";\n  std::cout << values.back() << \"\\n\";\n}",
+      "placeholder": "Paste the complete repaired C++ program",
+      "expectedOutput": "10\n30",
+      "explanation": "push_back may reallocate the vector's storage and invalidate pointers, references, and iterators to its elements. Save the value before growth, or reacquire the element after growth. Here is the saved-value version:\n\n```cpp\n#include <iostream>\n#include <vector>\n\nint main() {\n  std::vector<int> values{10, 20};\n  int first = values.front();\n  values.push_back(30);\n  std::cout << first << '\\n';\n  std::cout << values.back() << '\\n';\n}\n```",
+      "checklist": [
+        "Do not dereference a pointer captured before a potentially reallocating push_back.",
+        "Preserve the original first value or reacquire the element after growth.",
+        "Keep the final value read from the vector after insertion."
+      ],
+      "judgeProblem": "practice/exercises/vector-repair"
+    },
+    {
+      "id": "D03",
+      "title": "A stream is not a message",
+      "summary": "Reason about partial reads, disconnects, and message boundaries.",
+      "prompt": "A client sends the framed message `5:hello`. The server calls recv once into a 64-byte buffer and immediately parses whatever it received. The bytes arrive in three chunks: `5:`, `he`, and `llo`. Describe a bounded receive loop that reconstructs the message and handles EOF and EAGAIN correctly. State how the receiver knows the frame is complete.",
+      "code": "// Pseudocode context:\n// recv(fd, buffer, capacity, 0) may return fewer bytes than requested.\n// A zero return means orderly EOF; -1 with EAGAIN means try again later.\n// Wire format: decimal byte-count, ':', then exactly that many payload bytes.\n// Observed chunks: \"5:\" then \"he\" then \"llo\".",
+      "answerKind": "explain",
+      "starter": "",
+      "placeholder": "Describe the receive state and completion condition",
+      "expectedOutput": "",
+      "explanation": "Keep a bounded input buffer and append each positive recv result. Parse the decimal length only when the delimiter is present, reject malformed or over-limit lengths, then wait until the buffer contains the header plus the declared payload bytes. A zero return is EOF and may mean a truncated frame if the message is incomplete. EAGAIN is not EOF: retain buffered bytes and resume when the socket is readable. Process complete frames and preserve any following bytes for the next frame.",
+      "checklist": [
+        "A positive recv can contain a partial header or partial payload.",
+        "EOF is a zero return; distinguish clean close from a truncated frame.",
+        "EAGAIN means suspend and resume, not end-of-message.",
+        "Use explicit framing, here a delimiter plus declared byte count, to detect completion.",
+        "Bound buffered bytes and reject invalid or excessive lengths."
+      ]
+    },
+    {
+      "id": "D04",
+      "title": "Find the two matching values",
+      "summary": "Return the two indices whose values add to the target.",
+      "prompt": "Given an integer vector nums and an integer target, return indices i < j such that nums[i] + nums[j] == target. Exactly one pair exists and an element cannot be used twice. Return the indices in ascending order. There are 2 to 10,000 values, each between -1,000,000,000 and 1,000,000,000; target has the same bounds. Example: nums = [2,7,11,15], target = 9, result = [0,1]. Explain the approach, complexity, and at least two edge cases after writing the method.",
+      "code": "class Solution {\npublic:\n    std::vector<int> twoSum(std::vector<int>& nums, int target) {\n        // implement\n    }\n};",
+      "answerKind": "code",
+      "starter": "class Solution {\npublic:\n    std::vector<int> twoSum(std::vector<int>& nums, int target) {\n        // implement\n    }\n};",
+      "placeholder": "Paste the class Solution implementation",
+      "expectedOutput": "",
+      "explanation": "Look for the complement before recording the current value, so an element cannot match itself. Earlier indices are always smaller. Expected time is O(n) and extra space is O(n).\n\n```cpp\n#include <unordered_map>\n#include <vector>\n\nclass Solution {\npublic:\n  std::vector<int> twoSum(std::vector<int>& nums, int target) {\n    std::unordered_map<int, int> earlier;\n    for (int j = 0; j < static_cast<int>(nums.size()); ++j) {\n      auto found = earlier.find(target - nums[j]);\n      if (found != earlier.end()) return {found->second, j};\n      earlier[nums[j]] = j;\n    }\n    return {};\n  }\n};\n```",
+      "checklist": [
+        "Check for the complement before inserting the current value.",
+        "Never use one element twice.",
+        "Return the smaller index first.",
+        "Discuss duplicates, negative values, and the guaranteed-solution constraint.",
+        "Give time and space complexity."
+      ],
+      "judgeProblem": "judge/problems/two-sum"
+    },
+    {
+      "id": "D05",
+      "title": "Defend a project you know",
+      "summary": "Explain one system you have worked on and test its boundaries.",
+      "prompt": "Choose a project you know well. In a short explanation, name its purpose and one important invariant. Then describe one failure mode and how the system responds, one test that gives useful evidence, and one limit that test cannot establish. Finish with a tradeoff you made and a small change you would try live.",
+      "code": "",
+      "answerKind": "explain",
+      "starter": "Project:\nInvariant:\nFailure mode and response:\nTest and what it does not prove:\nTradeoff:\nSmall live change:",
+      "placeholder": "Use a project you know, not a prepared project description",
+      "expectedOutput": "",
+      "explanation": "A useful defense connects a claim about behavior to the code or design that enforces it. Be precise about where the guarantee ends: one test can show a case works without proving every schedule, input, or failure path. A concrete tradeoff and small change show you can reason beyond a rehearsed summary.",
+      "checklist": [
+        "State a concrete invariant and where it is enforced.",
+        "Trace a plausible failure and the system's response.",
+        "Name a real test and a specific thing it cannot prove.",
+        "Describe a tradeoff with a reason, not just a preference.",
+        "Propose a small change that can be explained and checked."
+      ]
+    }
+  ]
+}

@@ -12,7 +12,16 @@ leetcode_questions.json
 
 # Reviewer app runtime state
 Review sessions/.server.json
+Review sessions/.active-attempt.json
+
+# Reminder job log
+scripts/reminder/last-run.log
 
 # Python
 __pycache__/
 *.pyc
+
+# Reproducible browser checks
+node_modules/
+test-results/
+playwright-report/

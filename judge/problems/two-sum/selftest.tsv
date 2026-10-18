@@ -1,0 +1,13 @@
+# Fixture expectations for judge --selftest.
+# <solution path relative to this problem dir>	<expectation>	[harness|direct]
+#
+# pass       every test matches, no sanitizer report
+# fail       at least one mismatch, and the first differing line pair reaches stderr
+# timeout    at least one test is killed at the wall timeout, and no process survives the kill
+# sanitizer  a sanitizer report is captured in the verdict and the test is marked failed
+# compile-error  the solution must not compile
+solutions/correct.cpp	pass
+solutions/wrong.cpp	fail
+solutions/infinite.cpp	timeout
+solutions/uaf.cpp	sanitizer
+solutions/brute-reference.cpp	pass	direct

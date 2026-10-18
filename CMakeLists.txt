@@ -30,6 +30,14 @@ qt_add_executable(NeetCodeReviewer
     src/web_app_server.h
     src/web_bridge.cpp
     src/web_bridge.h
+    src/assistant_host.cpp
+    src/assistant_host.h
+    src/bank_queue.cpp
+    src/bank_queue.h
+    src/attempt_log.cpp
+    src/attempt_log.h
+    src/progress.cpp
+    src/progress.h
 )
 
 target_link_libraries(NeetCodeReviewer PRIVATE Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Network)
@@ -38,3 +46,7 @@ set_target_properties(NeetCodeReviewer PROPERTIES
     WIN32_EXECUTABLE ON
     MACOSX_BUNDLE ON
 )
+
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/judge/CMakeLists.txt")
+    add_subdirectory(judge)
+endif()

@@ -5,13 +5,21 @@ This file is public on purpose. Keep it honest.
 
 ## Active targets
 
-<!-- Set in the first coached session: what, by when, and how it will be verified. -->
+- Complete one D01-D05 diagnostic: not started
+- Verification: add a real result to `practice/review-log.md` for each attempted item
+- Target date: set after the baseline
+
+## Current route
+
+- Readiness gates, stage status, and review windows: [`practice/roadmap.md`](roadmap.md)
+- Spaced-review history: [`practice/review-log.md`](review-log.md)
 
 ## Cadence floor
 
-<!-- The smallest version of a practice day that still counts. Must survive the worst week. -->
+Use the floor defined under [Review windows](roadmap.md#review-windows).
+It must remain small enough to survive a bad week.
 
 ## Review
 
-- Set: not yet
-- Next review: not yet
+- Roadmap state: [Current position](roadmap.md#current-position)
+- Dated target review: not set

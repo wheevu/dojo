@@ -3,21 +3,34 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>dojo reviewer</title>
+    <title>Today · dojo</title>
     <link rel="stylesheet" href="styles.css" />
   </head>
   <body>
     <div class="app-shell">
       <header class="topbar">
-        <div>
-          <div class="topbar__title">dojo reviewer</div>
-          <p class="topbar__subtitle">Timed review and coached practice from the NeetCode 150.</p>
+        <div class="topbar__identity">
+          <p class="topbar__title">dojo</p>
+          <p class="topbar__subtitle">A little practice, done well.</p>
+        </div>
+        <nav class="main-nav" aria-label="Main navigation">
+          <button type="button" class="nav-button" data-action="nav-view" data-view="setup" aria-current="page">Today</button>
+          <button type="button" class="nav-button" data-action="nav-view" data-view="roadmap">Roadmap</button>
+          <button type="button" class="nav-button" data-action="open-history">History</button>
+          <button type="button" class="nav-button" data-action="nav-view" data-view="custom">Custom review</button>
+        </nav>
+        <div class="topbar__coach">
+          <button type="button" class="nav-button nav-button--coach" data-action="toggle-rail" aria-controls="rail-root" aria-expanded="false">Coach</button>
+          <span id="coach-status" class="coach-status" role="status" aria-live="polite" hidden></span>
         </div>
       </header>
 
       <main id="view-root" class="view-root"></main>
+      <aside id="rail-root" class="rail" aria-label="Coach" role="complementary"></aside>
     </div>
 
+    <div id="coach-backdrop" class="coach-backdrop" hidden></div>
+    <div id="app-status" class="visually-hidden" role="status" aria-live="polite"></div>
     <div id="toast-host" class="toast-host"></div>
     <script src="app.js"></script>
   </body>

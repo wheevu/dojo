@@ -19,6 +19,12 @@ QByteArray statusText(int statusCode)
         return "OK";
     case 400:
         return "Bad Request";
+    case 403:
+        return "Forbidden";
+    case 413:
+        return "Content Too Large";
+    case 415:
+        return "Unsupported Media Type";
     case 404:
         return "Not Found";
     default:
@@ -89,6 +95,11 @@ void WebAppServer::handleNewConnection()
 
         connect(socket, &QTcpSocket::readyRead, socket, [this, socket, buffer] {
             buffer->append(socket->readAll());
+            if (buffer->size() > 1024 * 1024) {
+                socket->write(errorResponse(413, QStringLiteral("This request is too large. Keep it under 1 MiB.")));
+                socket->disconnectFromHost();
+                return;
+            }
             if (!requestComplete(*buffer)) {
                 return;
             }
@@ -143,11 +154,27 @@ WebAppServer::HttpRequest WebAppServer::parseRequest(const QByteArray &buffer) c
         }
     }
     request.body = buffer.mid(headerEnd + 4);
+    for (int i=1;i<lines.size();++i) {
+        const QByteArray line=lines.at(i).trimmed(); const int colon=line.indexOf(':'); if(colon<0)continue;
+        const QByteArray key=line.left(colon).trimmed().toLower(); const QByteArray value=line.mid(colon+1).trimmed();
+        if(key=="host")request.host=value; else if(key=="origin")request.origin=value; else if(key=="content-type")request.contentType=value;
+    }
     return request;
 }
 
 QByteArray WebAppServer::handleRequest(const HttpRequest &request)
 {
+    const QByteArray expectedHost=QByteArray("127.0.0.1:")+QByteArray::number(m_server.serverPort());
+    const QByteArray localHost=QByteArray("localhost:")+QByteArray::number(m_server.serverPort());
+    if(request.path.startsWith("/api/") && request.host.toLower()!=expectedHost && request.host.toLower()!=localHost)
+        return errorResponse(403,QStringLiteral("Host is not allowed."));
+    if(request.method=="POST" && request.path.startsWith("/api/") && request.contentType.toLower().split(';').first().trimmed()!="application/json")
+        return errorResponse(415,QStringLiteral("POST API requests must use application/json."));
+    if(request.method=="POST" && request.path.startsWith("/api/") && !request.origin.isEmpty()) {
+        const QByteArray expectedOrigin=QByteArray("http://127.0.0.1:")+QByteArray::number(m_server.serverPort());
+        const QByteArray localhostOrigin = QByteArray("http://") + localHost;
+        if(request.origin!=expectedOrigin && request.origin!=localhostOrigin)return errorResponse(403,QStringLiteral("Origin is not allowed."));
+    }
     if (request.method == "GET" && (request.path == "/" || request.path == "/index.html")) {
         return staticResponse(QStringLiteral("index.html"), "text/html; charset=utf-8");
     }
@@ -173,6 +200,25 @@ QByteArray WebAppServer::handleRequest(const HttpRequest &request)
         const QVariantMap payload = parseJsonBody(request.body).toMap();
         m_bridge->openUrl(payload.value("url").toString());
         return jsonResponse(QVariantMap{{"ok", true}});
+    }
+    if (request.method == "GET" && request.path == "/api/ring/status") {
+        return jsonResponse(m_bridge->ringStatus());
+    }
+    if (request.method == "GET" && request.path == "/api/assistant/job") return jsonResponse(m_bridge->assistantJob());
+    if (request.method == "POST" && request.path == "/api/ring/start") {
+        return jsonResponse(m_bridge->ringStart(parseJsonBody(request.body).toMap()));
+    }
+    if (request.method == "POST" && request.path == "/api/ring/help") {
+        return jsonResponse(m_bridge->ringHelp(parseJsonBody(request.body).toMap()));
+    }
+    if (request.method == "POST" && request.path == "/api/ring/save") return jsonResponse(m_bridge->ringSave(parseJsonBody(request.body).toMap()));
+    if (request.method == "POST" && request.path == "/api/ring/check") return jsonResponse(m_bridge->ringCheck(parseJsonBody(request.body).toMap()));
+    if (request.method == "POST" && request.path == "/api/assistant/cancel") return jsonResponse(m_bridge->assistantCancel(parseJsonBody(request.body).toMap()));
+    if (request.method == "POST" && request.path == "/api/ring/close") {
+        return jsonResponse(m_bridge->ringClose(parseJsonBody(request.body).toMap()));
+    }
+    if (request.method == "POST" && request.path == "/api/assistant/ask") {
+        return jsonResponse(m_bridge->assistantAsk(parseJsonBody(request.body).toMap()));
     }
 
     return errorResponse(404, QStringLiteral("Route not found."));

@@ -21,6 +21,9 @@ private:
         QByteArray method;
         QString path;
         QByteArray body;
+        QByteArray host;
+        QByteArray origin;
+        QByteArray contentType;
     };
 
     void handleNewConnection();
