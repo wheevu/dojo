@@ -5,6 +5,7 @@ Existing session JSON files and append-only review history remain unchanged.
 
 The next presentation pass is specified in [Workspace UX refinement](workspace-ux-refinement-spec.md).
 That document defines the screen, interaction, motion, accessibility, and additive API refinements built on top of this contract.
+The pass after it is specified in [Workspace refinement 2](workspace-ux-refinement-2.md): unlimited open attempts, the practice library, the roadmap path, and light and dark themes.
 
 ## Product flow
 

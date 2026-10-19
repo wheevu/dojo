@@ -1,6 +1,9 @@
 # Workspace UX refinement
 
-Status: specified, not implemented.
+Status: implemented. Coverage lives in `tests/test_workspace.py` and `tests/workspace.spec.cjs`.
+Follow-on work: [Workspace refinement 2](workspace-ux-refinement-2.md).
+Amended by refinement 2: the section 5 rule that hides or disables starting another exercise while an attempt is open, and the UX-17 framing of Custom review as a nav destination, are superseded by refinement 2's sections 6.1 and 6.2.
+Assertions built on those rules are replaced with new assertions there, not deleted.
 Date: 2026-10-18.
 Revision: second pass, after a review of the first. It adds judge failure coverage, roadmap value compatibility, a control-boundary contrast token, the reset recovery contract, keyboard shortcut context rules, the close guard, and the repeat-exercise path.
 
