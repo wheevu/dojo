@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/Users/nguyenhuyvu/.pyenv/versions/3.11.8/bin/python3
 """Deterministic agent-native state, logging, and judge CLI for dojo.
 
 Reads and validates practice/roadmap.md, practice/review-log.md, practice/goals.md,
@@ -656,16 +656,13 @@ def regenerate_progress(repo: Path) -> dict[str, Any]:
     return {"regenerated": False, "method": "missing", "returncode": 0, "stderr": ""}
 
 
-def cmd_status(args: argparse.Namespace, repo: Path) -> int:
-    as_of = parse_iso_date(args.date) if args.date else date.today()
-    if as_of is None:
-        return fail(f"Invalid --date '{args.date}'. Expected YYYY-MM-DD.", 2)
-
+def compute_status(repo: Path, as_of: date | None = None, limit: int = 5) -> dict[str, Any]:
+    ref_date = as_of or date.today()
     roadmap = parse_roadmap(repo)
     entries = parse_review_log(repo)
-    item_states = evaluate_history(entries, as_of)
+    item_states = evaluate_history(entries, ref_date)
     bank_rows, _ = parse_banks(repo)
-    sessions_summary = load_sessions_summary(repo, as_of)
+    sessions_summary = load_sessions_summary(repo, ref_date)
     open_attempts = load_open_attempts(repo)
     goals = parse_goals(repo)
 
@@ -689,13 +686,13 @@ def cmd_status(args: argparse.Namespace, repo: Path) -> int:
         roadmap.get("current_stage_number", 0),
         item_states,
         bank_rows,
-        limit=args.limit,
+        limit=limit,
     )
 
-    payload = {
+    return {
         "schema_version": SCHEMA_VERSION,
         "repo": str(repo),
-        "as_of": as_of.isoformat(),
+        "as_of": ref_date.isoformat(),
         "roadmap": roadmap,
         "calibration": {
             "c01_1_passed": c01_1_passed,
@@ -710,7 +707,13 @@ def cmd_status(args: argparse.Namespace, repo: Path) -> int:
         "bank_summary": bank_counts,
         "recommended_targets": recs,
     }
-    emit_json(payload)
+
+
+def cmd_status(args: argparse.Namespace, repo: Path) -> int:
+    as_of = parse_iso_date(args.date) if args.date else date.today()
+    if as_of is None:
+        return fail(f"Invalid --date '{args.date}'. Expected YYYY-MM-DD.", 2)
+    emit_json(compute_status(repo, as_of=as_of, limit=args.limit))
     return 0
 
 
