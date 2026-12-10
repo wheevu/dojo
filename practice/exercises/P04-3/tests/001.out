@@ -1,0 +1,5 @@
+ok name dojo
+bad missing
+bad =empty
+bad key=
+ok a b=c

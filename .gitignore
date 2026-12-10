@@ -12,6 +12,8 @@ leetcode_questions.json
 
 # Reviewer app runtime state
 Review sessions/.server.json
+Review sessions/.attempts.json
+# The pre-multi-attempt single slot. Read once for migration, then ignored.
 Review sessions/.active-attempt.json
 
 # Reminder job log

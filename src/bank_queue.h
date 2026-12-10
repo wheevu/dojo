@@ -19,6 +19,7 @@ struct BankRow {
     QString prompt;
     QString passCondition;
     QString status;         // new | drilling | solid | deferred
+    bool deferred = false;  // out of automatic selection (e.g. the AI/platform bank)
 };
 
 struct QueueInputs {

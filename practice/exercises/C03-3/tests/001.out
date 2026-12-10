@@ -1,0 +1,5 @@
+open A
+open B
+close B
+close A
+caught

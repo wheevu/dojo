@@ -4,28 +4,30 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Today · dojo</title>
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%239d7df2'/%3E%3Cstop offset='1' stop-color='%23f472b6'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='32' height='32' rx='8' fill='url(%23g)'/%3E%3C/svg%3E" />
     <link rel="stylesheet" href="styles.css" />
   </head>
   <body>
+    <a class="skip-link" href="#view-root">Skip to content</a>
     <div class="app-shell">
       <header class="topbar">
         <div class="topbar__identity">
           <p class="topbar__title">dojo</p>
-          <p class="topbar__subtitle">A little practice, done well.</p>
         </div>
         <nav class="main-nav" aria-label="Main navigation">
-          <button type="button" class="nav-button" data-action="nav-view" data-view="setup" aria-current="page">Today</button>
+          <button type="button" class="nav-button" data-action="nav-view" data-view="today" aria-current="page">Today</button>
+          <button type="button" class="nav-button" data-action="nav-view" data-view="library">Library</button>
           <button type="button" class="nav-button" data-action="nav-view" data-view="roadmap">Roadmap</button>
           <button type="button" class="nav-button" data-action="open-history">History</button>
-          <button type="button" class="nav-button" data-action="nav-view" data-view="custom">Custom review</button>
         </nav>
         <div class="topbar__coach">
+          <button type="button" id="theme-toggle" class="nav-button theme-toggle" data-action="toggle-theme" data-theme-choice="system" aria-label="Theme: System. Switch theme.">Theme: System</button>
           <button type="button" class="nav-button nav-button--coach" data-action="toggle-rail" aria-controls="rail-root" aria-expanded="false">Coach</button>
           <span id="coach-status" class="coach-status" role="status" aria-live="polite" hidden></span>
         </div>
       </header>
 
-      <main id="view-root" class="view-root"></main>
+      <main id="view-root" class="view-root" tabindex="-1"></main>
       <aside id="rail-root" class="rail" aria-label="Coach" role="complementary"></aside>
     </div>
 

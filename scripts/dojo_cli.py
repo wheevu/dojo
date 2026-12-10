@@ -229,6 +229,9 @@ def evaluate_history(entries: list[ReviewEntry], as_of: date) -> dict[str, dict[
     """Compute per-(item_id, rung) readiness state strictly under roadmap.md rules."""
     grouped: dict[tuple[str, str], list[ReviewEntry]] = {}
     for entry in entries:
+        entry_day = parse_iso_date(entry.entry_date)
+        if entry_day is None or entry_day > as_of:
+            continue
         rung_key = entry.rung if entry.rung and entry.rung.lower() != "n/a" else ""
         grouped.setdefault((entry.item_id, rung_key), []).append(entry)
 
@@ -238,6 +241,7 @@ def evaluate_history(entries: list[ReviewEntry], as_of: date) -> dict[str, dict[
         indep_pass_dates: list[date] = []
         delayed_satisfied = False
 
+        history.sort(key=lambda item: item.entry_date)
         for item in history:
             d = parse_iso_date(item.entry_date)
             is_independent_pass = item.attempt in ("independent", "repair") and item.result == "pass"
@@ -269,6 +273,8 @@ def evaluate_history(entries: list[ReviewEntry], as_of: date) -> dict[str, dict[
 
         latest = history[-1]
         next_review_date = parse_iso_date(latest.next_review)
+        if latest.next_review == "30-day maintenance":
+            next_review_date = date.fromisoformat(latest.entry_date) + timedelta(days=30)
         due_status = "none"
         days_overdue = 0
         if next_review_date is not None:
@@ -292,7 +298,7 @@ def evaluate_history(entries: list[ReviewEntry], as_of: date) -> dict[str, dict[
             "last_date": latest.entry_date,
             "last_attempt": latest.attempt,
             "last_result": latest.result,
-            "next_review": latest.next_review,
+            "next_review": next_review_date.isoformat() if next_review_date else latest.next_review,
             "due_status": due_status,
             "days_overdue": days_overdue,
         }
@@ -312,7 +318,7 @@ def compute_next_review(
     if attempt == "guided":
         return (entry_date + timedelta(days=1)).isoformat()
     if prior_status == "solid" and after_status == "solid":
-        return "30-day maintenance"
+        return (entry_date + timedelta(days=30)).isoformat()
     if after_status == "solid":
         return (entry_date + timedelta(days=14)).isoformat()
     if indep_passes == 1:
@@ -448,6 +454,8 @@ def load_sessions_summary(repo: Path, as_of: date) -> dict[str, Any]:
                 sdate = datetime.strptime(data["date"], "%d-%m-%Y").date()
             except (OSError, json.JSONDecodeError, KeyError, ValueError):
                 continue
+            if sdate > as_of:
+                continue
             data["_date"] = sdate
             sessions.append(data)
     sessions.sort(key=lambda s: (s["_date"], s.get("session_number", 0)))
@@ -569,14 +577,29 @@ def select_recommendations(
     for st in due_drilling:
         add(st["item_id"], st["rung"], f"{st['due_status']} drilling review ({st['days_overdue']}d overdue)", 2)
 
+    # Maintenance is due work too, even after mastery.
+    maintenance = sorted(
+        (st for st in item_states.values() if st["status"] == "solid"
+         and st["due_status"] in ("overdue", "due_today")),
+        key=lambda st: (-st["days_overdue"], st["item_id"], st["rung"] or ""),
+    )
+    for st in maintenance:
+        add(st["item_id"], st["rung"], "solid maintenance review due", 2)
+
     # 3. Current stage anchors not yet solid (or not yet attempted).
     anchors = STAGE_ANCHORS_ORDER.get(stage_num, [])
     for anchor_id in anchors:
         matching_states = [st for st in item_states.values() if st["item_id"] == anchor_id]
-        if not matching_states:
-            rungs = KNOWN_RUNGS.get(anchor_id) or (bank_by_id.get(anchor_id, {}).get("rungs") or [])
-            first_rung = rungs[0] if len(rungs) == 1 else None
-            add(anchor_id, first_rung, f"stage {stage_num} anchor (not attempted yet)", 3)
+        rungs = (bank_by_id.get(anchor_id, {}).get("rungs") or KNOWN_RUNGS.get(anchor_id) or [])
+        if rungs:
+            for rung in rungs:
+                state = next((st for st in matching_states if st["rung"] == rung), None)
+                if state is None:
+                    add(anchor_id, rung, f"stage {stage_num} anchor (rung not attempted yet)", 3)
+                elif state["status"] != "solid":
+                    add(anchor_id, rung, f"stage {stage_num} anchor (status={state['status']})", 3)
+        elif not matching_states:
+            add(anchor_id, None, f"stage {stage_num} anchor (not attempted yet)", 3)
         elif any(st["status"] != "solid" for st in matching_states):
             st = next(s for s in matching_states if s["status"] != "solid")
             add(anchor_id, st["rung"], f"stage {stage_num} anchor (status={st['status']})", 3)
@@ -586,7 +609,15 @@ def select_recommendations(
         if row["opt_in_only"]:
             continue
         if row["status"] in ("new", "drilling"):
-            add(row["id"], row["rungs"][0] if len(row["rungs"]) == 1 else None, f"active bank '{row['bank']}' ({row['status']})", 4)
+            rungs = row["rungs"]
+            states = [st for st in item_states.values() if st["item_id"] == row["id"]]
+            if rungs:
+                for rung in rungs:
+                    state = next((st for st in states if st["rung"] == rung), None)
+                    if state is None or state["status"] != "solid":
+                        add(row["id"], rung, f"active bank '{row['bank']}' ({state['status'] if state else 'new'})", 4)
+            elif not states or any(st["status"] != "solid" for st in states):
+                add(row["id"], None, f"active bank '{row['bank']}' ({row['status']})", 4)
 
     return recs
 
@@ -659,7 +690,7 @@ def regenerate_progress(repo: Path) -> dict[str, Any]:
 def compute_status(repo: Path, as_of: date | None = None, limit: int = 5) -> dict[str, Any]:
     ref_date = as_of or date.today()
     roadmap = parse_roadmap(repo)
-    entries = parse_review_log(repo)
+    entries = [e for e in parse_review_log(repo) if (parse_iso_date(e.entry_date) or date.max) <= ref_date]
     item_states = evaluate_history(entries, ref_date)
     bank_rows, _ = parse_banks(repo)
     sessions_summary = load_sessions_summary(repo, ref_date)
@@ -689,6 +720,19 @@ def compute_status(repo: Path, as_of: date | None = None, limit: int = 5) -> dic
         limit=limit,
     )
 
+    learning_evidence = {}
+    for entry in entries:
+        bucket = learning_evidence.setdefault(entry.item_id, {"independent_pass": 0, "independent_fail": 0,
+                                                               "independent_partial": 0, "guided": 0})
+        if entry.attempt in ("independent", "repair") and entry.result in ("pass", "fail", "partial"):
+            bucket["independent_" + entry.result] += 1
+        elif entry.attempt == "guided":
+            bucket["guided"] += 1
+    recurring_weaknesses = sorted(
+        ({"item_id": item, **counts} for item, counts in learning_evidence.items()
+         if counts["independent_fail"] + counts["independent_partial"] >= 2),
+        key=lambda item: (-(item["independent_fail"] + item["independent_partial"]), item["item_id"]),
+    )
     return {
         "schema_version": SCHEMA_VERSION,
         "repo": str(repo),
@@ -706,6 +750,8 @@ def compute_status(repo: Path, as_of: date | None = None, limit: int = 5) -> dic
         "item_states": item_states,
         "bank_summary": bank_counts,
         "recommended_targets": recs,
+        "learning_evidence": learning_evidence,
+        "recurring_weaknesses": recurring_weaknesses,
     }
 
 

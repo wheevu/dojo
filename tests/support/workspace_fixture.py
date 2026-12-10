@@ -22,7 +22,8 @@ TEMP_HOME = Path('/private/var/folders/9y/7rq1m85530g4lqfvfhckm0880000gn/T/openc
 
 
 class Workspace:
-    def __init__(self):
+    def __init__(self, seed_attempts=None):
+        self.seed_attempts = seed_attempts
         self.temp = tempfile.TemporaryDirectory(prefix='dojo-workspace-', dir=TEMP_HOME if TEMP_HOME.exists() else None)
         self.root = Path(self.temp.name)
         self.process = None
@@ -38,17 +39,35 @@ class Workspace:
         (self.root / 'Review sessions').mkdir()
         (self.root / 'Data Structures & Algorithms').mkdir()
         (self.root / 'leetcode_questions.json').write_text('[]')
-        (self.root / 'neetcode-150-list.json').write_text(json.dumps({
-            'Arrays & Hashing': {'Two Sum': {
-                'difficulty': 'Easy',
-                'nurl': 'https://neetcode.io/problems/two-integer-sum',
-                'url': 'https://leetcode.com/problems/two-sum',
-            }}
-        }))
+        # A deterministic 150-problem catalog: the same size as the tracked
+        # neetcode-150-list.json, so library assertions mean the same thing in
+        # the fixture and in the real repo. Only Two Sum has a solved dir.
+        catalog = {'Arrays & Hashing': {'Two Sum': {
+            'difficulty': 'Easy',
+            'nurl': 'https://neetcode.io/problems/two-integer-sum',
+            'url': 'https://leetcode.com/problems/two-sum',
+        }}}
+        fixture_categories = [
+            'Arrays & Hashing', 'Two Pointers', 'Sliding Window', 'Stack',
+            'Binary Search', 'Linked List', 'Trees', 'Tries', 'Heap / Priority Queue',
+            'Backtracking', 'Graphs', '1-D DP', 'Intervals', 'Greedy',
+            'Math & Geometry', 'Bit Manipulation',
+        ]
+        for index in range(149):
+            category = fixture_categories[index % len(fixture_categories)]
+            title = 'Fixture Problem {:03d}'.format(index)
+            slug = 'fixture-problem-{:03d}'.format(index)
+            catalog.setdefault(category, {})[title] = {
+                'difficulty': ['Easy', 'Medium', 'Hard'][index % 3],
+                'nurl': 'https://neetcode.io/problems/{}'.format(slug),
+                'url': 'https://leetcode.com/problems/{}'.format(slug),
+            }
+        (self.root / 'neetcode-150-list.json').write_text(json.dumps(catalog))
         shutil.copytree(REPO / 'judge/problems', self.root / 'judge/problems')
         source = self.root / 'Data Structures & Algorithms/two-integer-sum'
         source.mkdir()
         (source / 'submission-1.cpp').write_text('class Solution {};\n')
+        self._seed_attempts()
         stub = self.root / 'coach-stub.py'
         stub.write_text('''#!/usr/bin/env python3
 import json, sys, time
@@ -65,10 +84,27 @@ print(json.dumps({'type':'text','sessionID':'ses_fixture','part':{'type':'text',
 ''')
         stub.chmod(0o755)
 
+    def _seed_attempts(self):
+        """Optional attempt-storage fixtures for the migration and refusal cases.
+
+        'malformed' writes unreadable .attempts.json; {'legacy': {...}} writes a
+        single pre-multi-attempt .active-attempt.json; {'attempts': [...]}
+        writes the new file directly.
+        """
+        if self.seed_attempts is None:
+            return
+        sessions = self.root / 'Review sessions'
+        if self.seed_attempts == 'malformed':
+            (sessions / '.attempts.json').write_text('{ this is not valid json')
+        elif isinstance(self.seed_attempts, dict) and 'legacy' in self.seed_attempts:
+            (sessions / '.active-attempt.json').write_text(json.dumps(self.seed_attempts['legacy']))
+        elif isinstance(self.seed_attempts, dict) and 'attempts' in self.seed_attempts:
+            (sessions / '.attempts.json').write_text(json.dumps({'version': 1, 'attempts': self.seed_attempts['attempts']}))
+
     @property
     def exercises(self):
         data = json.loads((self.root / 'practice/exercises.json').read_text())
-        return {e['id']: e for e in data['exercises']}
+        return {v['id']: v for m in data['modules'] for v in m['variants']}
 
     def start(self):
         if not APP.exists():
@@ -92,7 +128,12 @@ print(json.dumps({'type':'text','sessionID':'ses_fixture','part':{'type':'text',
             try:
                 state = json.loads(state_file.read_text())
                 self.url = state['url'].rstrip('/')
-                if self.request('/api/ring/status').get('ok'):
+                status = self.request('/api/ring/status')
+                if status.get('ok'):
+                    return self
+                # A deliberately broken attempt store makes the app refuse new
+                # work by design; that is the state under test, not a failure.
+                if self.seed_attempts is not None and 'error' in status:
                     return self
             except (OSError, ValueError, KeyError):
                 pass

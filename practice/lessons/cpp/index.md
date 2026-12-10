@@ -1,6 +1,8 @@
 # C++ lesson bank
 
 Lessons map one to one to `practice/cs-bank.md` C01 through C12.
+Each core bank row C02 through C12 has a practice module with five variants.
+C01's practice splits across D01, D01b, and D01c.
 Bank rows stay prompts-only.
 Lessons hold theory, examples, and quizzes.
 Status lives in `practice/cs-bank.md` plus `practice/review-log.md`.

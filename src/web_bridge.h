@@ -3,6 +3,7 @@
 #include "assistant_host.h"
 #include "attempt_log.h"
 #include "bank_queue.h"
+#include "exercise_bank.h"
 #include "metadata_catalog.h"
 #include "progress.h"
 #include "repo_scanner.h"
@@ -10,6 +11,7 @@
 #include "test_generator.h"
 
 #include <QObject>
+#include <QHash>
 #include <QVariantList>
 #include <QVariantMap>
 #include <QTemporaryDir>
@@ -39,6 +41,7 @@ public:
     Q_INVOKABLE QVariantMap ringSave(const QVariantMap &payload);
     Q_INVOKABLE QVariantMap ringCheck(const QVariantMap &payload);
     Q_INVOKABLE QVariantMap ringClose(const QVariantMap &payload);
+    Q_INVOKABLE QVariantMap ringDiscard(const QVariantMap &payload);
     Q_INVOKABLE QVariantMap assistantAsk(const QVariantMap &payload);
     Q_INVOKABLE QVariantMap assistantJob();
     Q_INVOKABLE QVariantMap assistantCancel(const QVariantMap &payload);
@@ -55,6 +58,8 @@ private:
     QVariantMap assistantPayload();
     QVariantMap progressPayload(const QList<SessionRecord> &sessions);
     QVariantMap queuePayload();
+    QVariantMap libraryPayload();
+    QVariantList anchorRowsFor(const QString &anchors, const QList<BankRow> &rows) const;
     QVariantMap attemptToMap(const RingAttempt &attempt) const;
     QVariantMap queueItemToMap(const QueueItem &item) const;
     RoadmapInfo roadmap();
@@ -76,8 +81,13 @@ private:
 
     AssistantHost m_assistantHost;
     BankQueue m_bankQueue;
+    ExerciseBank m_exerciseBank;
+    QString m_exercisesError;
     AttemptLog m_attemptLog;
-    RingAttempt m_activeAttempt;
+    QList<RingAttempt> m_attempts;
+    QString m_runningAttemptId;
+    bool m_attemptsLoaded = false;
+    QString m_attemptsError;
     QStringList m_closedAttemptIds;
     RoadmapInfo m_roadmap;
     bool m_roadmapLoaded = false;
@@ -91,13 +101,16 @@ private:
     QByteArray m_judgeStderr;
     qint64 m_activeRemainderMs = 0;
     void assistantFinished(const QString &jobId, const AssistantResult &result);
-    QVariantMap startCoachJob(const QString &prompt, AssistantMode mode, const QString &purpose);
+    QVariantMap startCoachJob(const QString &prompt, AssistantMode mode, const QString &purpose, const QString &attemptId = QString());
     QVariantMap publicExercise(const QVariantMap &exercise, bool reveal = false) const;
-    bool loadExercise(const QString &id, QVariantMap *exercise, QString *error) const;
-    bool attemptIsOpen() const;
+    QHash<QString, VariantUse> variantHistory(const QString &moduleId) const;
+    RingAttempt *findAttempt(const QString &id);
+    RingAttempt *runningAttempt();
+    RingAttempt *focusedAttempt();
     bool settleClock();
-    bool persistAttempt(QString *error = nullptr);
-    bool startJudge(const QString &answer, QString *error);
+    bool persistAttempts(QString *error = nullptr);
+    void pauseRunningAttempts(QStringList *pausedIds = nullptr);
+    bool startJudge(const QString &attemptId, const QString &answer, QString *error);
     bool jobRunning() const;
     void stopJudgeProcess();
     void publishJudgeFailure(const QVariantMap &feedback, const QString &error);

@@ -23,3 +23,7 @@ No model quota is spent and no real practice results are written.
 The browser suite retains traces and screenshots on failure under `test-results/`.
 They are ignored by Git.
 Use `npx playwright show-trace <path-to-trace.zip>` to inspect a failure.
+
+On a Mac with an existing Chrome installation and no bundled Playwright browser, use:
+    DOJO_CHROME_EXECUTABLE="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" npm run test:ui
+The override is optional; normal Playwright Chromium remains the default. On 2026-11-28, all 76 HTTP tests and four targeted browser tests passed with this override. The subsequent full Chrome run passed all 75 browser tests in 2.5 minutes (2026-11-28).

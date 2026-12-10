@@ -1,0 +1,31 @@
+{
+    "config": {
+        "difficulty_filter": "Any",
+        "mode_name": "Bank Practice",
+        "preset_name": "D01",
+        "question_count": 1,
+        "selected_categories": [
+            "Diagnostic"
+        ],
+        "timer_minutes": 55
+    },
+    "date": "22-10-2026",
+    "elapsed_seconds": 3269,
+    "ended_at": "2026-10-22T15:50:51",
+    "questions": [
+        {
+            "category": "Diagnostic",
+            "difficulty": "",
+            "leetcode_url": "",
+            "neetcode_url": "",
+            "repo_path": "",
+            "result": "solved messy",
+            "slug": "D01",
+            "solved": true,
+            "submission_count": 0,
+            "title": "One value, three names"
+        }
+    ],
+    "session_number": 1,
+    "started_at": "2026-10-18T15:04:47"
+}

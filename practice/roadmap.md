@@ -34,7 +34,7 @@ Do not invent readiness results before real attempts exist.
 | Stage | Name | Anchor material | Ready gate | Default status |
 |---:|---|---|---|---|
 | 0 | Diagnostic | D01-D05 | One honest baseline across C++, Linux, DSA, debugging, and project defense | Current |
-| 1 | C++17 core | C01-C12, P01-P06 | Ten core or bridge prompts meet the `solid` rule, including one blank-file repair | Next |
+| 1 | C++17 core | C01-C12, P01-P06 | Ten core or bridge prompts meet the `solid` rule, spanning at least two modes, including one blank-file repair | Next |
 | 2 | Linux and systems | L01-L09 | Seven prompts solid, one failure-path trace, and one repair or runtime probe | Locked |
 | 3 | Algorithms and implementation | NeetCode 150, ALG-001 through ALG-040 | Three mixed timed sessions, two clean solves, and one transfer explanation | Locked |
 | 4 | Debugging and testing | DBG-001 through DBG-030 | Three evidence-producing repairs, one regression test, and one tool-choice explanation | Locked |
@@ -52,13 +52,14 @@ A bank row and a stage have different statuses.
 
 - `new`: no meaningful independent attempt yet.
 - `drilling`: attempted, but the result needs another pass or still relies on hints.
-- `solid`: three successful independent reviews, at least one delayed review, and at least two different modes.
+- `solid`: three successful independent reviews and at least one delayed review.
 - `deferred`: intentionally outside the active route.
 
 A failed independent review after `solid` returns the row to `drilling`.
 The next independent pass starts a new three-pass sequence.
 A guided attempt does not count as an independent review.
 A delayed review happens at least seven days after the previous pass.
+A row's prompt fixes its mode, so mode diversity is checked at the stage gate instead of inside one row.
 
 ### Stage outcome
 

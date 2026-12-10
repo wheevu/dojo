@@ -31,6 +31,7 @@ private:
     HttpRequest parseRequest(const QByteArray &buffer) const;
     QByteArray handleRequest(const HttpRequest &request);
     QByteArray staticResponse(const QString &resourcePath, const QByteArray &contentType) const;
+    QByteArray assetVersion(const QString &resourcePath) const;
     QByteArray jsonResponse(const QVariant &payload, int statusCode = 200) const;
     QByteArray errorResponse(int statusCode, const QString &message) const;
 

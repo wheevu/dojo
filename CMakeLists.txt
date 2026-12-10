@@ -36,6 +36,8 @@ qt_add_executable(NeetCodeReviewer
     src/bank_queue.h
     src/attempt_log.cpp
     src/attempt_log.h
+    src/exercise_bank.cpp
+    src/exercise_bank.h
     src/progress.cpp
     src/progress.h
 )

@@ -11,6 +11,7 @@ module.exports = defineConfig({
   reporter: 'list',
   use: {
     browserName: 'chromium',
+    ...(process.env.DOJO_CHROME_EXECUTABLE ? { launchOptions: { executablePath: process.env.DOJO_CHROME_EXECUTABLE } } : {}),
     viewport: { width: 1280, height: 800 },
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',

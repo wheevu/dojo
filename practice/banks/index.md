@@ -45,6 +45,7 @@ Each supporting bank uses the full row shape below. The raw-coding rows in `../c
 - Pass condition: the observable result that closes the task.
 - Source: a section, project, or document that anchors the topic.
 - Status: `new`, `drilling`, `solid`, or `deferred`.
+- A row with a module in `practice/exercises.json` offers ordered variants; a row without one stays a single prompt.
 
 A prompt is not passed because it was read or because generated code looked correct.
 A real attempt, explanation, repair, or measurement is required.

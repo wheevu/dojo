@@ -21,6 +21,19 @@
 
 namespace Reviewer {
 
+namespace {
+
+// The same URL on every launch lets a browser keep an old document forever.
+// A per-launch query makes each open a fresh page load.
+QUrl freshSessionUrl(const QUrl &base)
+{
+    QUrl url = base;
+    url.setQuery(QStringLiteral("v=%1").arg(QDateTime::currentMSecsSinceEpoch()));
+    return url;
+}
+
+} // namespace
+
 MainWindow::MainWindow(QString repoRoot, QWidget *parent)
     : QMainWindow(parent)
     , m_repoRoot(std::move(repoRoot))
@@ -72,10 +85,10 @@ MainWindow::MainWindow(QString repoRoot, QWidget *parent)
 
     setCentralWidget(central);
 
-    connect(m_openButton, &QPushButton::clicked, this, [this] { QDesktopServices::openUrl(m_server->baseUrl()); });
+    connect(m_openButton, &QPushButton::clicked, this, [this] { QDesktopServices::openUrl(freshSessionUrl(m_server->baseUrl())); });
     connect(quitButton, &QPushButton::clicked, this, &QWidget::close);
 
-    QDesktopServices::openUrl(m_server->baseUrl());
+    QDesktopServices::openUrl(freshSessionUrl(m_server->baseUrl()));
 }
 
 void MainWindow::writeServerStateFile()

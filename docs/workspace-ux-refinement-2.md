@@ -1,6 +1,6 @@
 # Workspace refinement 2: open practice, library, path, and themes
 
-Status: specified, not implemented.
+Status: implemented; completion review pending.
 Date: 2026-10-18.
 Authority: this document refines the presentation and attempt-lifecycle rules of
 [Focused workspace](workspace-ux-contract.md) and [Workspace UX refinement](workspace-ux-refinement-spec.md).
@@ -136,6 +136,7 @@ Body `{attemptId}`.
   "banks":    [ { "id": "D01", "bank": "Diagnostic", "bankFile": "cs-bank",
                   "mode": "explain", "difficulty": "…", "prompt": "…",
                   "passCondition": "…", "status": "new", "deferred": false,
+                  "title": "One object, several names", "variantCount": 5,
                   "exerciseKind": "output" } ],
   "lessons":  [ { "id": "C01", "title": "Lifetime and value versus reference",
                   "order": 1, "bankId": "C01",
@@ -151,7 +152,9 @@ Rules:
 - `banks` is every parsed row from `practice/cs-bank.md` and `practice/banks/*.md`, including `practice/banks/ai-platform.md`, which today is skipped at parse time.
   `deferred: true` marks the AI/platform bank and any row whose status is `deferred`.
   `BankQueue::rank()` must skip `deferred` rows, so the AI bank stays out of automatic selection while remaining visible in the library.
-- `exerciseKind` is the curated `answerKind` (`output`, `code`, `explain`) when `practice/exercises.json` has a row for that id, otherwise `""`.
+- `exerciseKind` is the module's curated `answerKind` (`output`, `code`, `explain`) when `practice/exercises.json` has a module for that id, otherwise `""`.
+  `variantCount` is that module's number of variants, or 0 when the row has no curated module.
+  A curated row's `title` is the module title.
 - `lessons` parses `practice/lessons/cpp/index.md`'s ordered list.
   A lesson's `title` is the ordered-list entry's text; its `order` is that list's position.
   Rung ids come from the backticked ids in each list entry; a rung title is filled from the matching `## Rung C01.1: <title>` heading in the lesson file when present, otherwise `title` is empty and the UI renders the id alone.
@@ -390,3 +393,28 @@ The final `npm test` runs after all three packages land, on the integrated tree.
 - A lesson reader inside the app; lesson rows start practice on their bank row.
 - Changes to grading tolerance, review windows, the `solid` rule, or assistance semantics.
 - Accounts, sync, telemetry, or any non-local data path.
+
+## 15. Verification map
+
+The API tests are in `tests/test_workspace.py`; the browser journeys are in `tests/workspace.spec.cjs`.
+Every mutating check starts an isolated repository with the assistant subprocess stubbed.
+No verification starts the app against the user's repository or migrates the user's own attempt file.
+
+| Criteria | Named coverage |
+|---|---|
+| OP-01, OP-02 | `test_second_start_keeps_the_first_attempt_open`, `test_only_one_clock_runs_and_both_attempts_survive_a_restart`, and browser journey `starting D02 from the library keeps D01 draft and both attempts resumable` |
+| OP-03, OP-04 | `test_only_one_clock_runs_and_both_attempts_survive_a_restart`, `test_short_pause_resume_cycles_preserve_fractional_elapsed_time`, and the status assertions in the two-attempt test |
+| OP-05 | `test_migration_imports_the_legacy_attempt_once`, `test_corrupt_storage_is_preserved_byte_for_byte_on_shutdown`, structural/version validation tests, and `test_closed_legacy_attempt_migrates_to_an_empty_store` |
+| OP-06 | `test_discard_removes_the_attempt_and_writes_no_record`, `test_discard_refuses_an_attempt_whose_result_is_still_saving`, and `test_failed_discard_keeps_the_live_attempt_and_its_draft` |
+| OP-07 | `test_a_running_job_does_not_block_draft_saves_on_another_attempt`, explicit assistant-attribution and mock-mode tests |
+| OP-08 | Browser journeys `UX-02`, `OP-08`, the real-click D02 switching journey, and legacy status fallback/read-error recovery journeys |
+| OP-09, OP-10 | `test_library_payload_covers_problems_banks_and_lessons`, `test_the_queue_never_auto_selects_deferred_rows`, and browser journeys `OP-09` and `OP-11` |
+| OP-11 | `test_roadmap_anchor_rows_resolve_and_leave_non_row_anchors_alone`, `test_library_and_roadmap_anchor_use_latest_review_status`, and browser journeys `UX-16` and `OP-11` |
+| OP-12 | Browser journey `OP-12 the theme follows the system, cycles, and persists` |
+| OP-13, OP-14 | Light and dark `controls retain contrast and every new view reflows` journeys read actual control colors in normal, hover, and focus states, visit Today/Library/Roadmap at 320px, 390px, and a 640px CSS viewport corresponding to 200% desktop reflow, and check the exercise and coach |
+| OP-15 | Existing workspace/judge journeys, including close-retry, self-review, assistance, cancellation, reset, History, and the timed-review navigation journey |
+| OP-16 | Pre/post filename and SHA-256 manifests cover actual `Review sessions/`, review log, session log, goals, and generated progress |
+| OP-17 | Browser journey `OP-17 an explicit selection drives a timed review`, including disabled count/difficulty controls and re-enabling after clearing selection |
+
+Additional regressions cover failed start/save writes, persistent focus recency, reserved session names across interrupted closes, delayed start responses, and tab-local search/filter state.
+Viewport checks do not prove behavior with a physical phone keyboard.

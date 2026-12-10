@@ -35,6 +35,7 @@ A mock passed with no help requested is an independent pass.
 - Learn and dissection never log passes.
 - One attempt writes one entry in `practice/review-log.md`, appended by the app when the attempt closes, computed from what the machine recorded: ladder or help usage, the reproduction verdict, and the next review date from the roadmap windows.
 - No second entry is written for the same attempt.
+- An unfinished attempt holds no evidence. It can be resumed or discarded, and only a closed attempt writes one entry.
 
 The spaced review after a guided or abandoned attempt is what converts a seen solution into a reproducible one.
 

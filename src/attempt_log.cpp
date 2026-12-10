@@ -9,6 +9,7 @@
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QSet>
+#include <QtMath>
 
 namespace Reviewer {
 
@@ -59,6 +60,122 @@ QDate parseIsoDate(const QString &value)
     return QDate::fromString(value.trimmed(), Qt::ISODate);
 }
 
+// The close path only ever records one of these, so an unknown value is a
+// corrupted record, not a record to reinterpret.
+bool outcomeIsKnown(const QString &value)
+{
+    return value.isEmpty() || value == QLatin1String("pass")
+        || value == QLatin1String("partial") || value == QLatin1String("fail");
+}
+
+bool storedTimestampIsValid(const QJsonValue &value)
+{
+    if (!value.isString()) return false;
+    const QString text = value.toString();
+    return QDateTime::fromString(text, Qt::ISODateWithMs).isValid()
+        || QDateTime::fromString(text, Qt::ISODate).isValid();
+}
+
+// Strict shape check for one stored attempt, run before RingAttempt::fromJson
+// converts anything. QJsonValue::toString() turns a number or an object into an
+// empty string, so a wrongly typed field would quietly erase part of a draft
+// instead of being refused. Every key the app writes must still carry the type
+// it was written with. Returns false and fills `reason` when the record cannot
+// be trusted; the caller then refuses the whole store without rewriting it.
+bool attemptObjectIsValid(const QJsonObject &object, QString *reason)
+{
+    const auto reject = [reason](const QString &message) {
+        if (reason) *reason = message;
+        return false;
+    };
+
+    for (const char *key : {"id", "bankId", "bank", "title", "prompt", "passCondition",
+                            "difficulty", "mode", "rowMode", "rung", "notes", "answer",
+                            "coachDraft", "sessionFile", "closingLog",
+                            "closedOutcome", "closingOutcome"}) {
+        const QJsonValue value = object.value(QLatin1String(key));
+        if (!value.isUndefined() && !value.isString()) {
+            return reject(QStringLiteral("%1 must be a string").arg(QString::fromLatin1(key)));
+        }
+    }
+
+    for (const char *key : {"answerRevealed", "assisted", "sessionWritten", "logWritten",
+                            "checklistShown", "paused"}) {
+        const QJsonValue value = object.value(QLatin1String(key));
+        if (!value.isUndefined() && !value.isBool()) {
+            return reject(QStringLiteral("%1 must be true or false").arg(QString::fromLatin1(key)));
+        }
+    }
+
+    for (const char *key : {"exercise", "feedback", "closingSummary", "closingSession"}) {
+        const QJsonValue value = object.value(QLatin1String(key));
+        if (!value.isUndefined() && !value.isObject()) {
+            return reject(QStringLiteral("%1 must be an object").arg(QString::fromLatin1(key)));
+        }
+    }
+
+    const QJsonValue hints = object.value("hints");
+    if (!hints.isUndefined()) {
+        if (!hints.isArray()) return reject(QStringLiteral("hints must be an array"));
+        for (const QJsonValue &hint : hints.toArray()) {
+            if (!hint.isString()) return reject(QStringLiteral("hints must hold strings"));
+        }
+    }
+
+    const QJsonValue helpHistory = object.value("helpHistory");
+    if (!helpHistory.isUndefined()) {
+        if (!helpHistory.isArray()) return reject(QStringLiteral("helpHistory must be an array"));
+        for (const QJsonValue &entry : helpHistory.toArray()) {
+            if (!entry.isObject()) return reject(QStringLiteral("helpHistory must hold objects"));
+        }
+    }
+
+    for (const char *key : {"closedOutcome", "closingOutcome"}) {
+        if (!outcomeIsKnown(object.value(QLatin1String(key)).toString())) {
+            return reject(QStringLiteral("%1 must be pass, partial, or fail").arg(QString::fromLatin1(key)));
+        }
+    }
+
+    if (object.value("id").toString().trimmed().isEmpty()) {
+        return reject(QStringLiteral("id is missing"));
+    }
+    if (object.value("bankId").toString().trimmed().isEmpty()) {
+        return reject(QStringLiteral("bankId is missing"));
+    }
+    const QString mode = object.value("mode").toString();
+    if (mode != QLatin1String("practice") && mode != QLatin1String("mock")) {
+        return reject(QStringLiteral("mode must be practice or mock"));
+    }
+    if (!storedTimestampIsValid(object.value("startedAt"))) {
+        return reject(QStringLiteral("startedAt must be an ISO timestamp"));
+    }
+    const QJsonValue updatedAt = object.value("updatedAt");
+    if (!updatedAt.isUndefined() && !storedTimestampIsValid(updatedAt)) {
+        return reject(QStringLiteral("updatedAt must be an ISO timestamp"));
+    }
+
+    for (const char *key : {"hintCount", "durationSeconds", "remainingSeconds", "elapsedSeconds",
+                            "elapsedMillisecondsRemainder"}) {
+        const QJsonValue counter = object.value(QLatin1String(key));
+        if (!counter.isUndefined() && (!counter.isDouble() || counter.toDouble() != qFloor(counter.toDouble()))) {
+            return reject(QStringLiteral("%1 must be a whole number").arg(QString::fromLatin1(key)));
+        }
+    }
+
+    const int durationSeconds = object.value("durationSeconds").toInt(720);
+    const int remainingSeconds = object.value("remainingSeconds").toInt(durationSeconds);
+    if (durationSeconds <= 0 || remainingSeconds < 0 || remainingSeconds > durationSeconds
+        || object.value("hintCount").toInt() < 0 || object.value("elapsedSeconds").toInt() < 0) {
+        return reject(QStringLiteral("the recorded clock is out of range"));
+    }
+    const int remainder = object.value("elapsedMillisecondsRemainder").toInt();
+    if (remainder < 0 || remainder >= 1000) {
+        return reject(QStringLiteral("elapsedMillisecondsRemainder is out of range"));
+    }
+
+    return true;
+}
+
 } // namespace
 
 QJsonObject RingAttempt::toJson() const
@@ -74,7 +191,8 @@ QJsonObject RingAttempt::toJson() const
     object["mode"] = mode;
     object["rowMode"] = rowMode;
     object["rung"] = rung;
-    object["startedAt"] = startedAt.toString(Qt::ISODate);
+    object["startedAt"] = startedAt.toString(Qt::ISODateWithMs);
+    object["updatedAt"] = updatedAt.toString(Qt::ISODateWithMs);
     object["hintCount"] = hintCount;
     object["answerRevealed"] = answerRevealed;
     object["assisted"] = assisted;
@@ -115,7 +233,10 @@ RingAttempt RingAttempt::fromJson(const QJsonObject &object)
     attempt.mode = object.value("mode").toString();
     attempt.rowMode = object.value("rowMode").toString();
     attempt.rung = object.value("rung").toString();
-    attempt.startedAt = QDateTime::fromString(object.value("startedAt").toString(), Qt::ISODate);
+    attempt.startedAt = QDateTime::fromString(object.value("startedAt").toString(), Qt::ISODateWithMs);
+    if (!attempt.startedAt.isValid()) attempt.startedAt = QDateTime::fromString(object.value("startedAt").toString(), Qt::ISODate);
+    attempt.updatedAt = QDateTime::fromString(object.value("updatedAt").toString(), Qt::ISODateWithMs);
+    if (!attempt.updatedAt.isValid()) attempt.updatedAt = QDateTime::fromString(object.value("updatedAt").toString(), Qt::ISODate);
     attempt.hintCount = object.value("hintCount").toInt();
     attempt.answerRevealed = object.value("answerRevealed").toBool();
     attempt.assisted = object.value("assisted").toBool();
@@ -170,6 +291,11 @@ QString AttemptLog::reviewLogPath() const
 QString AttemptLog::activeAttemptPath() const
 {
     return QDir(m_repoRoot).filePath(QStringLiteral("Review sessions/.active-attempt.json"));
+}
+
+QString AttemptLog::attemptsPath() const
+{
+    return QDir(m_repoRoot).filePath(QStringLiteral("Review sessions/.attempts.json"));
 }
 
 QList<ReviewLogEntry> AttemptLog::entries(QString *errorMessage) const
@@ -230,6 +356,8 @@ QList<ReviewLogEntry> AttemptLog::entries(QString *errorMessage) const
             current.stage = value;
         } else if (key == QLatin1String("rung")) {
             current.rung = value;
+        } else if (key == QLatin1String("exercise")) {
+            current.exercise = value;
         } else if (key == QLatin1String("mode")) {
             current.mode = value;
         } else if (key == QLatin1String("attempt")) {
@@ -276,6 +404,9 @@ QString AttemptLog::renderEntry(const ReviewLogEntry &entry)
     block += QStringLiteral("## %1 - %2\n\n").arg(entry.date, entry.id);
     block += QStringLiteral("- Stage: %1\n").arg(entry.stage);
     block += QStringLiteral("- Rung: %1\n").arg(entry.rung.isEmpty() ? QStringLiteral("n/a") : entry.rung);
+    if (!entry.exercise.isEmpty()) {
+        block += QStringLiteral("- Exercise: %1\n").arg(entry.exercise);
+    }
     block += QStringLiteral("- Mode: %1\n").arg(entry.mode);
     block += QStringLiteral("- Attempt: %1\n").arg(entry.attempt);
     block += QStringLiteral("- Result: %1\n").arg(entry.result);
@@ -364,7 +495,6 @@ ReviewPlan AttemptLog::planClose(const RingAttempt &attempt, const QString &outc
     int independentPasses = 0;
     bool delayed = false;
     QDate previousPassDate;
-    QSet<QString> passModes;
     for (const ReviewLogEntry &entry : prior) {
         if (entry.attempt != QLatin1String("independent") || entry.result != QLatin1String("pass")) {
             continue;
@@ -377,9 +507,6 @@ ReviewPlan AttemptLog::planClose(const RingAttempt &attempt, const QString &outc
             }
             previousPassDate = entryDate;
         }
-        if (!entry.mode.isEmpty()) {
-            passModes.insert(entry.mode.toLower());
-        }
     }
 
     if (independent && outcome == QLatin1String("pass")) {
@@ -387,14 +514,12 @@ ReviewPlan AttemptLog::planClose(const RingAttempt &attempt, const QString &outc
         if (previousPassDate.isValid() && previousPassDate.daysTo(today) >= 7) {
             delayed = true;
         }
-        if (!attempt.rowMode.isEmpty()) {
-            passModes.insert(attempt.rowMode.toLower());
-        }
     }
 
     // Roadmap `solid` rule: three independent passes, one of them delayed by at
-    // least seven days, across at least two different modes.
-    const bool solid = independentPasses >= 3 && delayed && passModes.size() >= 2;
+    // least seven days. A row's prompt fixes its mode, so mode diversity is
+    // checked across the stage gate instead of inside one row.
+    const bool solid = independentPasses >= 3 && delayed;
 
     if (independent && outcome == QLatin1String("pass")) {
         plan.statusAfter = solid ? QStringLiteral("solid") : QStringLiteral("drilling");
@@ -431,10 +556,23 @@ ReviewPlan AttemptLog::planClose(const RingAttempt &attempt, const QString &outc
     return plan;
 }
 
-bool AttemptLog::saveActiveAttempt(const RingAttempt &attempt, QString *errorMessage) const
+bool AttemptLog::saveAttempts(const QList<RingAttempt> &attempts, QString *errorMessage) const
 {
-    const QString path = activeAttemptPath();
+    const QString path = attemptsPath();
     QDir().mkpath(QFileInfo(path).absolutePath());
+
+    QJsonArray array;
+    for (const RingAttempt &attempt : attempts) {
+        QJsonObject object = attempt.toJson();
+        if (!attempt.updatedAt.isValid()) {
+            object["updatedAt"] = QDateTime::currentDateTime().toString(Qt::ISODateWithMs);
+        }
+        array.append(object);
+    }
+
+    QJsonObject root;
+    root["version"] = 1;
+    root["attempts"] = array;
 
     QSaveFile file(path);
     if (!file.open(QIODevice::WriteOnly)) {
@@ -444,8 +582,8 @@ bool AttemptLog::saveActiveAttempt(const RingAttempt &attempt, QString *errorMes
         return false;
     }
 
-    file.write(QJsonDocument(attempt.toJson()).toJson(QJsonDocument::Compact));
-    if (!file.commit()) {
+    const QByteArray bytes = QJsonDocument(root).toJson(QJsonDocument::Compact);
+    if (file.write(bytes) != bytes.size() || !file.commit()) {
         if (errorMessage) {
             *errorMessage = QStringLiteral("Could not save %1").arg(path);
         }
@@ -454,52 +592,132 @@ bool AttemptLog::saveActiveAttempt(const RingAttempt &attempt, QString *errorMes
     return true;
 }
 
-bool AttemptLog::loadActiveAttempt(RingAttempt *attempt, QString *errorMessage) const
+bool AttemptLog::loadAttempts(QList<RingAttempt> *attempts, QString *errorMessage) const
 {
-    if (!attempt) {
+    if (!attempts) {
         return false;
     }
+    attempts->clear();
 
-    const QString path = activeAttemptPath();
+    const QString path = attemptsPath();
     QFile file(path);
     if (!file.exists()) {
-        return false;
+        // One-time migration from the pre-multi-attempt workspace. The legacy
+        // file stays untouched and is ignored from the moment the new file
+        // exists.
+        QFile legacy(activeAttemptPath());
+        if (!legacy.exists()) {
+            return true;
+        }
+        if (!legacy.open(QIODevice::ReadOnly)) {
+            if (errorMessage) {
+                *errorMessage = QStringLiteral("Could not read %1").arg(activeAttemptPath());
+            }
+            return false;
+        }
+        QJsonParseError legacyError;
+        const QJsonDocument legacyDocument = QJsonDocument::fromJson(legacy.readAll(), &legacyError);
+        legacy.close();
+        if (legacyError.error != QJsonParseError::NoError || !legacyDocument.isObject()) {
+            if (errorMessage) {
+                *errorMessage = QStringLiteral("%1 is not valid attempt JSON").arg(activeAttemptPath());
+            }
+            return false;
+        }
+        QString legacyShapeError;
+        if (!attemptObjectIsValid(legacyDocument.object(), &legacyShapeError)) {
+            if (errorMessage) {
+                *errorMessage = QStringLiteral("%1 contains invalid legacy attempt data: %2")
+                                    .arg(activeAttemptPath(), legacyShapeError);
+            }
+            return false;
+        }
+        RingAttempt attempt = RingAttempt::fromJson(legacyDocument.object());
+        if (attempt.id.trimmed().isEmpty() || attempt.bankId.trimmed().isEmpty()
+            || (attempt.mode != QLatin1String("practice") && attempt.mode != QLatin1String("mock"))
+            || !attempt.startedAt.isValid() || attempt.durationSeconds <= 0
+            || attempt.remainingSeconds < 0 || attempt.remainingSeconds > attempt.durationSeconds
+            || attempt.elapsedSeconds < 0 || attempt.hintCount < 0
+            || attempt.elapsedMillisecondsRemainder < 0 || attempt.elapsedMillisecondsRemainder >= 1000) {
+            if (errorMessage) *errorMessage = QStringLiteral("%1 contains invalid legacy attempt data").arg(activeAttemptPath());
+            return false;
+        }
+        if (!attempt.closedOutcome.isEmpty()) {
+            QString saveError;
+            if (!saveAttempts({}, &saveError)) {
+                if (errorMessage) *errorMessage = saveError;
+                return false;
+            }
+            return true;
+        }
+        if (!attempt.updatedAt.isValid()) attempt.updatedAt = attempt.startedAt;
+        attempt.paused = true;
+        *attempts = QList<RingAttempt>{attempt};
+        QString saveError;
+        if (!saveAttempts(*attempts, &saveError)) {
+            if (errorMessage) {
+                *errorMessage = saveError;
+            }
+            return false;
+        }
+        return true;
     }
+
     if (!file.open(QIODevice::ReadOnly)) {
         if (errorMessage) {
             *errorMessage = QStringLiteral("Could not read %1").arg(path);
         }
         return false;
     }
-
     QJsonParseError parseError;
     const QJsonDocument document = QJsonDocument::fromJson(file.readAll(), &parseError);
     file.close();
 
-    if (parseError.error != QJsonParseError::NoError || !document.isObject()) {
+    if (parseError.error != QJsonParseError::NoError || !document.isObject()
+        || document.object().value("version").toInt(-1) != 1
+        || !document.object().value("attempts").isArray()) {
         if (errorMessage) {
-            *errorMessage = QStringLiteral("%1 is not valid attempt JSON").arg(path);
+            *errorMessage = QStringLiteral("%1 is not valid attempt storage").arg(path);
         }
         return false;
     }
 
-    *attempt = RingAttempt::fromJson(document.object());
-    return !attempt->id.isEmpty();
-}
-
-bool AttemptLog::clearActiveAttempt(QString *errorMessage) const
-{
-    const QString path = activeAttemptPath();
-    if (!QFile::exists(path)) {
-        return true;
-    }
-    if (!QFile::remove(path)) {
-        if (errorMessage) {
-            *errorMessage = QStringLiteral("Could not remove %1").arg(path);
+    QSet<QString> ids;
+    QList<RingAttempt> loaded;
+    QString invalidReason;
+    for (const QJsonValue &value : document.object().value("attempts").toArray()) {
+        if (!value.isObject()) {
+            invalidReason = QStringLiteral("an attempt record is not an object");
+            goto invalid_storage;
         }
-        return false;
+        const QJsonObject object = value.toObject();
+        QString shapeError;
+        if (!attemptObjectIsValid(object, &shapeError)) {
+            invalidReason = shapeError;
+            goto invalid_storage;
+        }
+        RingAttempt attempt = RingAttempt::fromJson(object);
+        if (ids.contains(attempt.id) || !attempt.startedAt.isValid() || attempt.hintCount < 0
+            || attempt.durationSeconds <= 0 || attempt.remainingSeconds < 0
+            || attempt.remainingSeconds > attempt.durationSeconds || attempt.elapsedSeconds < 0
+            || attempt.elapsedMillisecondsRemainder < 0 || attempt.elapsedMillisecondsRemainder >= 1000) goto invalid_storage;
+        ids.insert(attempt.id);
+        if (!attempt.updatedAt.isValid()) attempt.updatedAt = attempt.startedAt;
+        if (!attempt.closedOutcome.isEmpty()) continue;
+        attempt.paused = true;
+        loaded.append(attempt);
     }
+    *attempts = loaded;
     return true;
+
+invalid_storage:
+    if (errorMessage) {
+        *errorMessage = invalidReason.isEmpty()
+            ? QStringLiteral("%1 contains invalid attempt data").arg(path)
+            : QStringLiteral("%1 contains invalid attempt data: %2").arg(path, invalidReason);
+    }
+    attempts->clear();
+    return false;
 }
 
 } // namespace Reviewer

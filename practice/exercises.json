@@ -1,131 +1,2376 @@
 {
-  "version": 1,
-  "exercises": [
+  "version": 2,
+  "modules": [
     {
       "id": "D01",
-      "title": "One value, three names",
-      "summary": "Follow an integer through a pointer, a reference, and a function call.",
-      "prompt": "Write every line printed by this program, in order. Give only the output, not an explanation.",
-      "code": "#include <iostream>\n\nint twice(int value) {\n  std::cout << \"inside\\n\";\n  value += 10;\n  return value * 2;\n}\n\nint main() {\n  int x = 3;\n  int* pointer = &x;\n  int& alias = x;\n  std::cout << x << \"\\n\";\n  *pointer = 5;\n  std::cout << x << \"\\n\";\n  alias = 7;\n  std::cout << x << \"\\n\";\n  std::cout << twice(x) << \"\\n\";\n  std::cout << x << \"\\n\";\n}",
+      "title": "One object, several names",
+      "summary": "Follow one integer through pointers, references, and function calls.",
       "answerKind": "output",
-      "starter": "",
-      "placeholder": "One output line per line",
-      "expectedOutput": "3\n5\n7\ninside\n34\n7",
-      "explanation": "The pointer and reference both name x, so their assignments update the same integer. The function gets a separate value copy: it adds ten to its local parameter and returns 34, while x remains 7. The function prints inside before its return value is printed.",
-      "checklist": [
-        "Track pointer writes and reference writes as changes to x.",
-        "The function parameter is a copy, so its change does not reach x.",
-        "The function's own print happens before the caller prints its return value."
+      "variants": [
+        {
+          "id": "D01",
+          "title": "One value, three names",
+          "prompt": "Write every line printed by this program, in order. Give only the output, not an explanation.",
+          "code": "#include <iostream>\n\nint twice(int value) {\n  std::cout << \"inside\\n\";\n  value += 10;\n  return value * 2;\n}\n\nint main() {\n  int x = 3;\n  int* pointer = &x;\n  int& alias = x;\n  std::cout << x << \"\\n\";\n  *pointer = 5;\n  std::cout << x << \"\\n\";\n  alias = 7;\n  std::cout << x << \"\\n\";\n  std::cout << twice(x) << \"\\n\";\n  std::cout << x << \"\\n\";\n}",
+          "starter": "",
+          "placeholder": "One output line per line",
+          "expectedOutput": "3\n5\n7\ninside\n34\n7",
+          "explanation": "The pointer and reference both name x, so their assignments update the same integer. The function gets a separate value copy: it adds ten to its local parameter and returns 34, while x remains 7. The function prints inside before its return value is printed.",
+          "checklist": [
+            "Track pointer writes and reference writes as changes to x.",
+            "The function parameter is a copy, so its change does not reach x.",
+            "The function's own print happens before the caller prints its return value."
+          ]
+        },
+        {
+          "id": "D01-2",
+          "title": "A pointer parameter and a const reference",
+          "prompt": "Write every line printed by this program, in order. Give only the output.",
+          "code": "#include <iostream>\n\nvoid bump(int* value) { *value += 4; }\nvoid peek(const int& value) { std::cout << \"peek \" << value << \"\\n\"; }\n\nint main() {\n  int n = 6;\n  int* p = &n;\n  std::cout << n << \"\\n\";\n  bump(p);\n  std::cout << n << \"\\n\";\n  peek(n);\n  *p = 1;\n  std::cout << n << \"\\n\";\n}",
+          "starter": "",
+          "placeholder": "One output line per line",
+          "expectedOutput": "6\n10\npeek 10\n1",
+          "explanation": "bump receives the address of n, so the write through value changes n. peek borrows n and only reads it. The final write through p changes the same object again.",
+          "checklist": [
+            "A pointer parameter can mutate the caller's object.",
+            "A const reference parameter cannot be used to mutate it.",
+            "p and n still name one object at every step."
+          ]
+        },
+        {
+          "id": "D01-3",
+          "title": "Const on both sides of the star",
+          "prompt": "Write the program output exactly. Give only the output.",
+          "code": "#include <iostream>\n\nint main() {\n  int a = 2;\n  int b = 9;\n  int* const fixed = &a;\n  const int* movable = &a;\n  std::cout << *fixed << \" \" << *movable << \"\\n\";\n  *fixed = 5;\n  movable = &b;\n  std::cout << a << \" \" << *movable << \"\\n\";\n  std::cout << b << \"\\n\";\n}",
+          "starter": "",
+          "placeholder": "One output line per line",
+          "expectedOutput": "2 2\n5 9\n9",
+          "explanation": "int* const fixes the pointer, not the integer it points at, so *fixed = 5 is allowed. const int* fixes the integer as seen through that pointer, so movable can be reseated but *movable cannot be written. Reassigning movable to b changes only the pointer.",
+          "checklist": [
+            "int* const means the pointer cannot point elsewhere.",
+            "const int* means the pointee cannot be written through this pointer.",
+            "Reseating movable does not copy the integer."
+          ]
+        },
+        {
+          "id": "D01-4",
+          "title": "Names into an array",
+          "prompt": "Write every printed line in order. Give only the output.",
+          "code": "#include <iostream>\n\nint main() {\n  int values[3] = {4, 5, 6};\n  int& second = values[1];\n  int* third = &values[2];\n  second = 50;\n  *third = 60;\n  values[0] = 40;\n  std::cout << values[0] << \" \" << values[1] << \" \" << values[2] << \"\\n\";\n  std::cout << second << \" \" << *third << \"\\n\";\n}",
+          "starter": "",
+          "placeholder": "One output line per line",
+          "expectedOutput": "40 50 60\n50 60",
+          "explanation": "The reference and the pointer name array elements, not copies. Writing through either name changes the array slot that values also reads. The final line reads the same two slots through the original names.",
+          "checklist": [
+            "A reference to an element is a second name for that slot.",
+            "Writing through values updates what second and third see.",
+            "The array itself owns all three integers."
+          ]
+        },
+        {
+          "id": "D01-5",
+          "title": "A pointer moves, a reference does not",
+          "prompt": "Write the program output in order. Give only the output.",
+          "code": "#include <iostream>\n\nint main() {\n  int a = 1;\n  int b = 2;\n  int* p = &a;\n  int& r = a;\n  std::cout << *p << \" \" << r << \"\\n\";\n  p = &b;\n  std::cout << *p << \" \" << r << \"\\n\";\n  r = 8;\n  std::cout << a << \" \" << b << \" \" << *p << \"\\n\";\n}",
+          "starter": "",
+          "placeholder": "One output line per line",
+          "expectedOutput": "1 1\n2 1\n8 2 2",
+          "explanation": "p can be reseated to point at b, so the second read of *p sees 2 while r still names a. Writing r changes a. b is not touched by that write, so the last line prints 8 2 2.",
+          "checklist": [
+            "A pointer can be reseated after it is initialized.",
+            "A reference stays bound to the object it named at initialization.",
+            "r = 8 writes a, not the object p currently points at."
+          ]
+        }
       ]
     },
     {
       "id": "D01b",
       "title": "Copy or borrow",
-      "summary": "Read constructor and destructor traces for two parameter types.",
-      "prompt": "Write the complete output of the program. The answer is the output only.",
-      "code": "#include <iostream>\n\nstruct Token {\n  int value;\n  explicit Token(int n) : value(n) { std::cout << \"make \" << value << \"\\n\"; }\n  Token(const Token& other) : value(other.value) { std::cout << \"copy \" << value << \"\\n\"; }\n  ~Token() { std::cout << \"drop \" << value << \"\\n\"; }\n};\nvoid by_value(Token item) { std::cout << \"use \" << item.value << \"\\n\"; }\nvoid by_borrow(const Token& item) { std::cout << \"use \" << item.value << \"\\n\"; }\nint main() {\n  Token original{4};\n  std::cout << \"value call\\n\";\n  by_value(original);\n  std::cout << \"borrow call\\n\";\n  by_borrow(original);\n  std::cout << \"done\\n\";\n}",
+      "summary": "Count which calls copy an object and which only borrow it.",
       "answerKind": "output",
-      "starter": "",
-      "placeholder": "One output line per line",
-      "expectedOutput": "make 4\nvalue call\ncopy 4\nuse 4\ndrop 4\nborrow call\nuse 4\ndone\ndrop 4",
-      "explanation": "The by-value parameter is a distinct Token, so its copy constructor runs before the function body and its destructor runs when the call ends. The const reference binds to original and creates no Token. original is destroyed when main ends.",
-      "checklist": [
-        "Identify which parameter creates a second Token.",
-        "Place parameter destruction at the end of the call.",
-        "A const reference borrows original and adds no construction or destruction."
+      "variants": [
+        {
+          "id": "D01b",
+          "title": "Copy or borrow",
+          "prompt": "Write the complete output of the program. The answer is the output only.",
+          "code": "#include <iostream>\n\nstruct Token {\n  int value;\n  explicit Token(int n) : value(n) { std::cout << \"make \" << value << \"\\n\"; }\n  Token(const Token& other) : value(other.value) { std::cout << \"copy \" << value << \"\\n\"; }\n  ~Token() { std::cout << \"drop \" << value << \"\\n\"; }\n};\nvoid by_value(Token item) { std::cout << \"use \" << item.value << \"\\n\"; }\nvoid by_borrow(const Token& item) { std::cout << \"use \" << item.value << \"\\n\"; }\nint main() {\n  Token original{4};\n  std::cout << \"value call\\n\";\n  by_value(original);\n  std::cout << \"borrow call\\n\";\n  by_borrow(original);\n  std::cout << \"done\\n\";\n}",
+          "starter": "",
+          "placeholder": "One output line per line",
+          "expectedOutput": "make 4\nvalue call\ncopy 4\nuse 4\ndrop 4\nborrow call\nuse 4\ndone\ndrop 4",
+          "explanation": "The by-value parameter is a distinct Token, so its copy constructor runs before the function body and its destructor runs when the call ends. The const reference binds to original and creates no Token. original is destroyed when main ends.",
+          "checklist": [
+            "Identify which parameter creates a second Token.",
+            "Place parameter destruction at the end of the call.",
+            "A const reference borrows original and adds no construction or destruction."
+          ]
+        },
+        {
+          "id": "D01b-2",
+          "title": "Two copies from one source",
+          "prompt": "Write the complete output of the program. The answer is the output only.",
+          "code": "#include <iostream>\n\nstruct Note {\n  int id;\n  explicit Note(int n) : id(n) { std::cout << \"make \" << id << \"\\n\"; }\n  Note(const Note& other) : id(other.id) { std::cout << \"copy \" << id << \"\\n\"; }\n  ~Note() { std::cout << \"drop \" << id << \"\\n\"; }\n};\n\nvoid read_twice(Note first, Note second) {\n  std::cout << \"use \" << first.id << \" \" << second.id << \"\\n\";\n}\n\nint main() {\n  Note original{3};\n  read_twice(original, original);\n  std::cout << \"end\\n\";\n}",
+          "starter": "",
+          "placeholder": "One output line per line",
+          "expectedOutput": "make 3\ncopy 3\ncopy 3\nuse 3 3\ndrop 3\ndrop 3\nend\ndrop 3",
+          "explanation": "Each by-value parameter is a separate Note, so the same source is copied twice. Both parameters are destroyed when the call ends, and original is destroyed at the end of main.",
+          "checklist": [
+            "Each by-value parameter needs its own object.",
+            "Passing the same source twice creates two copies.",
+            "Parameter destructors run before main ends."
+          ]
+        },
+        {
+          "id": "D01b-3",
+          "title": "A reference to a temporary",
+          "prompt": "Write every output line in order. Give only the output.",
+          "code": "#include <iostream>\n\nstruct Tag {\n  int id;\n  explicit Tag(int n) : id(n) { std::cout << \"make \" << id << \"\\n\"; }\n  Tag(const Tag& other) : id(other.id) { std::cout << \"copy \" << id << \"\\n\"; }\n  ~Tag() { std::cout << \"drop \" << id << \"\\n\"; }\n};\n\nvoid borrow(const Tag& tag) {\n  std::cout << \"use \" << tag.id << \"\\n\";\n}\n\nint main() {\n  std::cout << \"before\\n\";\n  borrow(Tag{5});\n  std::cout << \"after\\n\";\n}",
+          "starter": "",
+          "placeholder": "One output line per line",
+          "expectedOutput": "before\nmake 5\nuse 5\ndrop 5\nafter",
+          "explanation": "Tag{5} creates a temporary, and the const reference parameter binds to it without a copy. The temporary lives until the end of the full expression, so it is destroyed after borrow returns and before after prints.",
+          "checklist": [
+            "A const reference parameter can bind to a temporary.",
+            "Binding a reference does not copy the object.",
+            "The temporary is destroyed at the end of the full expression."
+          ]
+        },
+        {
+          "id": "D01b-4",
+          "title": "One copy, one borrow, two locals",
+          "prompt": "Write the program output in order. Give only the output.",
+          "code": "#include <iostream>\n\nstruct Unit {\n  char name;\n  explicit Unit(char n) : name(n) { std::cout << \"enter \" << name << \"\\n\"; }\n  Unit(const Unit& other) : name(other.name) { std::cout << \"copy \" << name << \"\\n\"; }\n  ~Unit() { std::cout << \"leave \" << name << \"\\n\"; }\n};\n\nvoid work(Unit one, const Unit& two) {\n  std::cout << \"body \" << one.name << two.name << \"\\n\";\n}\n\nint main() {\n  Unit main_unit{'M'};\n  Unit other{'O'};\n  work(main_unit, other);\n  std::cout << \"done\\n\";\n}",
+          "starter": "",
+          "placeholder": "One output line per line",
+          "expectedOutput": "enter M\nenter O\ncopy M\nbody MO\nleave M\ndone\nleave O\nleave M",
+          "explanation": "The by-value parameter copies main_unit and is destroyed when work returns. The const reference borrows other, so no unit is created or destroyed for it. The locals die at the end of main in reverse construction order.",
+          "checklist": [
+            "The by-value parameter is a new Unit with its own lifetime.",
+            "The const reference parameter creates no Unit.",
+            "The copy is destroyed at the end of the call, before done prints."
+          ]
+        },
+        {
+          "id": "D01b-5",
+          "title": "Assignment is not construction",
+          "prompt": "Write the complete output of the program. The answer is the output only.",
+          "code": "#include <iostream>\n\nstruct Cell {\n  int value;\n  explicit Cell(int v) : value(v) { std::cout << \"make \" << value << \"\\n\"; }\n  Cell(const Cell& other) : value(other.value) { std::cout << \"copy \" << value << \"\\n\"; }\n  Cell& operator=(const Cell& other) {\n    value = other.value;\n    std::cout << \"assign \" << value << \"\\n\";\n    return *this;\n  }\n  ~Cell() { std::cout << \"drop \" << value << \"\\n\"; }\n};\n\nvoid take(Cell cell) {\n  std::cout << \"use \" << cell.value << \"\\n\";\n}\n\nint main() {\n  Cell a{2};\n  Cell b{9};\n  b = a;\n  take(b);\n  std::cout << \"end\\n\";\n}",
+          "starter": "",
+          "placeholder": "One output line per line",
+          "expectedOutput": "make 2\nmake 9\nassign 2\ncopy 2\nuse 2\ndrop 2\nend\ndrop 2\ndrop 2",
+          "explanation": "b already exists, so b = a calls assignment and overwrites b's value without creating a Cell. take still receives by value, so it copies b. The copy dies when take returns, and the two locals die at the end of main.",
+          "checklist": [
+            "Assignment changes an existing object and creates no new one.",
+            "A by-value parameter is always a new object.",
+            "The copy's destructor runs before the locals are destroyed."
+          ]
+        }
       ]
     },
     {
       "id": "D01c",
-      "title": "Leaving nested scopes",
-      "summary": "Trace object lifetimes through nested blocks and an early return.",
-      "prompt": "Write the program's output in order. Include every enter and leave line.",
-      "code": "#include <iostream>\nstruct Marker { const char* name; Marker(const char* n) : name(n) { std::cout << \"enter \" << name << \"\\n\"; } ~Marker() { std::cout << \"leave \" << name << \"\\n\"; } };\nbool work(bool stop) {\n  Marker outer{\"outer\"};\n  { Marker inner{\"inner\"}; if (stop) return false; }\n  Marker tail{\"tail\"};\n  return true;\n}\nint main() { bool first = work(true); std::cout << \"result \" << first << \"\\n\"; std::cout << \"-- next --\\n\"; bool second = work(false); std::cout << \"result \" << second << \"\\n\"; }",
+      "title": "When a name stops existing",
+      "summary": "Trace object lifetimes through scopes, loops, and early returns.",
       "answerKind": "output",
-      "starter": "",
-      "placeholder": "One output line per line",
-      "expectedOutput": "enter outer\nenter inner\nleave inner\nleave outer\nresult 0\n-- next --\nenter outer\nenter inner\nleave inner\nenter tail\nleave tail\nleave outer\nresult 1",
-      "explanation": "The inner block ends before tail is constructed on the normal path. On the early return, both inner and outer scopes are exited, so inner is destroyed first, then outer. On the normal path tail dies before outer because it was constructed later.",
-      "checklist": [
-        "Destruction follows reverse construction order within each exiting scope.",
-        "An early return exits nested scopes too.",
-        "On the normal path, inner ends before tail is constructed."
+      "variants": [
+        {
+          "id": "D01c",
+          "title": "Leaving nested scopes",
+          "prompt": "Write the program's output in order. Include every enter and leave line.",
+          "code": "#include <iostream>\nstruct Marker { const char* name; Marker(const char* n) : name(n) { std::cout << \"enter \" << name << \"\\n\"; } ~Marker() { std::cout << \"leave \" << name << \"\\n\"; } };\nbool work(bool stop) {\n  Marker outer{\"outer\"};\n  { Marker inner{\"inner\"}; if (stop) return false; }\n  Marker tail{\"tail\"};\n  return true;\n}\nint main() { bool first = work(true); std::cout << \"result \" << first << \"\\n\"; std::cout << \"-- next --\\n\"; bool second = work(false); std::cout << \"result \" << second << \"\\n\"; }",
+          "starter": "",
+          "placeholder": "One output line per line",
+          "expectedOutput": "enter outer\nenter inner\nleave inner\nleave outer\nresult 0\n-- next --\nenter outer\nenter inner\nleave inner\nenter tail\nleave tail\nleave outer\nresult 1",
+          "explanation": "The inner block ends before tail is constructed on the normal path. On the early return, both inner and outer scopes are exited, so inner is destroyed first, then outer. On the normal path tail dies before outer because it was constructed later.",
+          "checklist": [
+            "Destruction follows reverse construction order within each exiting scope.",
+            "An early return exits nested scopes too.",
+            "On the normal path, inner ends before tail is constructed."
+          ]
+        },
+        {
+          "id": "D01c-2",
+          "title": "Two blocks in sequence",
+          "prompt": "Write every enter and leave line in order. Give only the output.",
+          "code": "#include <iostream>\n\nstruct Mark {\n  char name;\n  explicit Mark(char n) : name(n) { std::cout << \"enter \" << name << \"\\n\"; }\n  ~Mark() { std::cout << \"leave \" << name << \"\\n\"; }\n};\n\nint main() {\n  { Mark first{'A'}; }\n  { Mark second{'B'}; Mark third{'C'}; }\n  std::cout << \"end\\n\";\n}",
+          "starter": "",
+          "placeholder": "One output line per line",
+          "expectedOutput": "enter A\nleave A\nenter B\nenter C\nleave C\nleave B\nend",
+          "explanation": "Each block is entered and exited in order. Inside the second block, third is constructed after second, so third is destroyed first. The first block's object is gone before the second block starts.",
+          "checklist": [
+            "A block's objects die at the closing brace.",
+            "Destruction is the reverse of construction within one scope.",
+            "Sequential blocks do not share lifetimes."
+          ]
+        },
+        {
+          "id": "D01c-3",
+          "title": "One lifetime per loop pass",
+          "prompt": "Write the program output in order. Give only the output.",
+          "code": "#include <iostream>\n\nstruct Mark {\n  int id;\n  explicit Mark(int n) : id(n) { std::cout << \"enter \" << id << \"\\n\"; }\n  ~Mark() { std::cout << \"leave \" << id << \"\\n\"; }\n};\n\nint main() {\n  for (int i = 1; i <= 2; ++i) {\n    Mark body{i};\n    if (i == 2) std::cout << \"second\\n\";\n  }\n  std::cout << \"end\\n\";\n}",
+          "starter": "",
+          "placeholder": "One output line per line",
+          "expectedOutput": "enter 1\nleave 1\nenter 2\nsecond\nleave 2\nend",
+          "explanation": "The loop body is a scope. body is constructed at the start of each pass and destroyed at the end of that pass, before the next iteration begins.",
+          "checklist": [
+            "The loop body is entered again on every iteration.",
+            "Each iteration gets a new body object.",
+            "The object dies at the end of its pass, not at the end of the loop."
+          ]
+        },
+        {
+          "id": "D01c-4",
+          "title": "A branch that returns",
+          "prompt": "Write every enter and leave line in order. Give only the output.",
+          "code": "#include <iostream>\n\nstruct Mark {\n  char name;\n  explicit Mark(char n) : name(n) { std::cout << \"enter \" << name << \"\\n\"; }\n  ~Mark() { std::cout << \"leave \" << name << \"\\n\"; }\n};\n\nbool stop(bool early) {\n  Mark outer{'O'};\n  if (early) {\n    Mark branch{'B'};\n    return false;\n  }\n  Mark tail{'T'};\n  return true;\n}\n\nint main() {\n  std::cout << stop(true) << \"\\n\";\n  std::cout << \"next\\n\";\n  std::cout << stop(false) << \"\\n\";\n  std::cout << \"end\\n\";\n}",
+          "starter": "",
+          "placeholder": "One output line per line",
+          "expectedOutput": "enter O\nenter B\nleave B\nleave O\n0\nnext\nenter O\nenter T\nleave T\nleave O\n1\nend",
+          "explanation": "On the early path, branch is destroyed when the if block exits, then outer when the function exits. On the normal path, tail is constructed after the if block and destroyed before outer because it was constructed later.",
+          "checklist": [
+            "A return exits every active scope on the way out.",
+            "The branch object dies before the outer object.",
+            "On the normal path, tail dies before outer."
+          ]
+        },
+        {
+          "id": "D01c-5",
+          "title": "A temporary and a block local",
+          "prompt": "Write the program output in order. Give only the output.",
+          "code": "#include <iostream>\n\nstruct Trace {\n  const char* name;\n  explicit Trace(const char* n) : name(n) { std::cout << \"open \" << name << \"\\n\"; }\n  ~Trace() { std::cout << \"close \" << name << \"\\n\"; }\n};\n\nint main() {\n  std::cout << \"start\\n\";\n  Trace{\"temp\"};\n  std::cout << \"middle\\n\";\n  {\n    Trace local{\"block\"};\n  }\n  std::cout << \"end\\n\";\n}",
+          "starter": "",
+          "placeholder": "One output line per line",
+          "expectedOutput": "start\nopen temp\nclose temp\nmiddle\nopen block\nclose block\nend",
+          "explanation": "The temporary Trace is destroyed at the end of its statement, so close temp prints before middle. The block local lives until the closing brace of its block, so close block prints before end.",
+          "checklist": [
+            "A temporary dies at the end of the full expression that created it.",
+            "A named local dies at the end of its scope.",
+            "The two lifetimes end at different points."
+          ]
+        }
       ]
     },
     {
       "id": "D02",
       "title": "Keep a vector view valid",
       "summary": "Repair a stale view after a vector growth operation.",
-      "prompt": "The program saves a pointer to an element, then grows the vector. Repair it so it safely prints the original first value followed by the new final value, each on its own line. Submit the complete program. Do not rely on the original pointer remaining valid.",
-      "code": "#include <iostream>\n#include <vector>\nint main() {\n  std::vector<int> values{10, 20};\n  int* first = &values[0];\n  values.push_back(30);\n  std::cout << *first << \"\\n\";\n  std::cout << values.back() << \"\\n\";\n}",
       "answerKind": "code",
-      "starter": "#include <iostream>\n#include <vector>\nint main() {\n  std::vector<int> values{10, 20};\n  // Repair the lifetime of the element reference.\n  values.push_back(30);\n  std::cout << /* first value */ << \"\\n\";\n  std::cout << values.back() << \"\\n\";\n}",
-      "placeholder": "Paste the complete repaired C++ program",
-      "expectedOutput": "10\n30",
-      "explanation": "push_back may reallocate the vector's storage and invalidate pointers, references, and iterators to its elements. Save the value before growth, or reacquire the element after growth. Here is the saved-value version:\n\n```cpp\n#include <iostream>\n#include <vector>\n\nint main() {\n  std::vector<int> values{10, 20};\n  int first = values.front();\n  values.push_back(30);\n  std::cout << first << '\\n';\n  std::cout << values.back() << '\\n';\n}\n```",
-      "checklist": [
-        "Do not dereference a pointer captured before a potentially reallocating push_back.",
-        "Preserve the original first value or reacquire the element after growth.",
-        "Keep the final value read from the vector after insertion."
-      ],
-      "judgeProblem": "practice/exercises/vector-repair"
+      "variants": [
+        {
+          "id": "D02",
+          "title": "Keep a vector view valid",
+          "prompt": "The program saves a pointer to an element, then grows the vector. Repair it so it safely prints the original first value followed by the new final value, each on its own line. Submit the complete program. Do not rely on the original pointer remaining valid.",
+          "code": "#include <iostream>\n#include <vector>\nint main() {\n  std::vector<int> values{10, 20};\n  int* first = &values[0];\n  values.push_back(30);\n  std::cout << *first << \"\\n\";\n  std::cout << values.back() << \"\\n\";\n}",
+          "starter": "#include <iostream>\n#include <vector>\nint main() {\n  std::vector<int> values{10, 20};\n  // Repair the lifetime of the element reference.\n  values.push_back(30);\n  std::cout << /* first value */ << \"\\n\";\n  std::cout << values.back() << \"\\n\";\n}",
+          "placeholder": "Paste the complete repaired C++ program",
+          "expectedOutput": "10\n30",
+          "explanation": "push_back may reallocate the vector's storage and invalidate pointers, references, and iterators to its elements. Save the value before growth, or reacquire the element after growth. Here is the saved-value version:\n\n```cpp\n#include <iostream>\n#include <vector>\n\nint main() {\n  std::vector<int> values{10, 20};\n  int first = values.front();\n  values.push_back(30);\n  std::cout << first << '\\n';\n  std::cout << values.back() << '\\n';\n}\n```",
+          "checklist": [
+            "Do not dereference a pointer captured before a potentially reallocating push_back.",
+            "Preserve the original first value or reacquire the element after growth.",
+            "Keep the final value read from the vector after insertion."
+          ],
+          "judgeProblem": "practice/exercises/vector-repair"
+        }
+      ]
     },
     {
       "id": "D03",
       "title": "A stream is not a message",
       "summary": "Reason about partial reads, disconnects, and message boundaries.",
-      "prompt": "A client sends the framed message `5:hello`. The server calls recv once into a 64-byte buffer and immediately parses whatever it received. The bytes arrive in three chunks: `5:`, `he`, and `llo`. Describe a bounded receive loop that reconstructs the message and handles EOF and EAGAIN correctly. State how the receiver knows the frame is complete.",
-      "code": "// Pseudocode context:\n// recv(fd, buffer, capacity, 0) may return fewer bytes than requested.\n// A zero return means orderly EOF; -1 with EAGAIN means try again later.\n// Wire format: decimal byte-count, ':', then exactly that many payload bytes.\n// Observed chunks: \"5:\" then \"he\" then \"llo\".",
       "answerKind": "explain",
-      "starter": "",
-      "placeholder": "Describe the receive state and completion condition",
-      "expectedOutput": "",
-      "explanation": "Keep a bounded input buffer and append each positive recv result. Parse the decimal length only when the delimiter is present, reject malformed or over-limit lengths, then wait until the buffer contains the header plus the declared payload bytes. A zero return is EOF and may mean a truncated frame if the message is incomplete. EAGAIN is not EOF: retain buffered bytes and resume when the socket is readable. Process complete frames and preserve any following bytes for the next frame.",
-      "checklist": [
-        "A positive recv can contain a partial header or partial payload.",
-        "EOF is a zero return; distinguish clean close from a truncated frame.",
-        "EAGAIN means suspend and resume, not end-of-message.",
-        "Use explicit framing, here a delimiter plus declared byte count, to detect completion.",
-        "Bound buffered bytes and reject invalid or excessive lengths."
+      "variants": [
+        {
+          "id": "D03",
+          "title": "A stream is not a message",
+          "prompt": "A client sends the framed message `5:hello`. The server calls recv once into a 64-byte buffer and immediately parses whatever it received. The bytes arrive in three chunks: `5:`, `he`, and `llo`. Describe a bounded receive loop that reconstructs the message and handles EOF and EAGAIN correctly. State how the receiver knows the frame is complete.",
+          "code": "// Pseudocode context:\n// recv(fd, buffer, capacity, 0) may return fewer bytes than requested.\n// A zero return means orderly EOF; -1 with EAGAIN means try again later.\n// Wire format: decimal byte-count, ':', then exactly that many payload bytes.\n// Observed chunks: \"5:\" then \"he\" then \"llo\".",
+          "starter": "",
+          "placeholder": "Describe the receive state and completion condition",
+          "expectedOutput": "",
+          "explanation": "Keep a bounded input buffer and append each positive recv result. Parse the decimal length only when the delimiter is present, reject malformed or over-limit lengths, then wait until the buffer contains the header plus the declared payload bytes. A zero return is EOF and may mean a truncated frame if the message is incomplete. EAGAIN is not EOF: retain buffered bytes and resume when the socket is readable. Process complete frames and preserve any following bytes for the next frame.",
+          "checklist": [
+            "A positive recv can contain a partial header or partial payload.",
+            "EOF is a zero return; distinguish clean close from a truncated frame.",
+            "EAGAIN means suspend and resume, not end-of-message.",
+            "Use explicit framing, here a delimiter plus declared byte count, to detect completion.",
+            "Bound buffered bytes and reject invalid or excessive lengths."
+          ]
+        }
       ]
     },
     {
       "id": "D04",
       "title": "Find the two matching values",
       "summary": "Return the two indices whose values add to the target.",
-      "prompt": "Given an integer vector nums and an integer target, return indices i < j such that nums[i] + nums[j] == target. Exactly one pair exists and an element cannot be used twice. Return the indices in ascending order. There are 2 to 10,000 values, each between -1,000,000,000 and 1,000,000,000; target has the same bounds. Example: nums = [2,7,11,15], target = 9, result = [0,1]. Explain the approach, complexity, and at least two edge cases after writing the method.",
-      "code": "class Solution {\npublic:\n    std::vector<int> twoSum(std::vector<int>& nums, int target) {\n        // implement\n    }\n};",
       "answerKind": "code",
-      "starter": "class Solution {\npublic:\n    std::vector<int> twoSum(std::vector<int>& nums, int target) {\n        // implement\n    }\n};",
-      "placeholder": "Paste the class Solution implementation",
-      "expectedOutput": "",
-      "explanation": "Look for the complement before recording the current value, so an element cannot match itself. Earlier indices are always smaller. Expected time is O(n) and extra space is O(n).\n\n```cpp\n#include <unordered_map>\n#include <vector>\n\nclass Solution {\npublic:\n  std::vector<int> twoSum(std::vector<int>& nums, int target) {\n    std::unordered_map<int, int> earlier;\n    for (int j = 0; j < static_cast<int>(nums.size()); ++j) {\n      auto found = earlier.find(target - nums[j]);\n      if (found != earlier.end()) return {found->second, j};\n      earlier[nums[j]] = j;\n    }\n    return {};\n  }\n};\n```",
-      "checklist": [
-        "Check for the complement before inserting the current value.",
-        "Never use one element twice.",
-        "Return the smaller index first.",
-        "Discuss duplicates, negative values, and the guaranteed-solution constraint.",
-        "Give time and space complexity."
-      ],
-      "judgeProblem": "judge/problems/two-sum"
+      "variants": [
+        {
+          "id": "D04",
+          "title": "Find the two matching values",
+          "prompt": "Given an integer vector nums and an integer target, return indices i < j such that nums[i] + nums[j] == target. Exactly one pair exists and an element cannot be used twice. Return the indices in ascending order. There are 2 to 10,000 values, each between -1,000,000,000 and 1,000,000,000; target has the same bounds. Example: nums = [2,7,11,15], target = 9, result = [0,1]. Explain the approach, complexity, and at least two edge cases after writing the method.",
+          "code": "class Solution {\npublic:\n    std::vector<int> twoSum(std::vector<int>& nums, int target) {\n        // implement\n    }\n};",
+          "starter": "class Solution {\npublic:\n    std::vector<int> twoSum(std::vector<int>& nums, int target) {\n        // implement\n    }\n};",
+          "placeholder": "Paste the class Solution implementation",
+          "expectedOutput": "",
+          "explanation": "Look for the complement before recording the current value, so an element cannot match itself. Earlier indices are always smaller. Expected time is O(n) and extra space is O(n).\n\n```cpp\n#include <unordered_map>\n#include <vector>\n\nclass Solution {\npublic:\n  std::vector<int> twoSum(std::vector<int>& nums, int target) {\n    std::unordered_map<int, int> earlier;\n    for (int j = 0; j < static_cast<int>(nums.size()); ++j) {\n      auto found = earlier.find(target - nums[j]);\n      if (found != earlier.end()) return {found->second, j};\n      earlier[nums[j]] = j;\n    }\n    return {};\n  }\n};\n```",
+          "checklist": [
+            "Check for the complement before inserting the current value.",
+            "Never use one element twice.",
+            "Return the smaller index first.",
+            "Discuss duplicates, negative values, and the guaranteed-solution constraint.",
+            "Give time and space complexity."
+          ],
+          "judgeProblem": "judge/problems/two-sum"
+        }
+      ]
     },
     {
       "id": "D05",
       "title": "Defend a project you know",
       "summary": "Explain one system you have worked on and test its boundaries.",
-      "prompt": "Choose a project you know well. In a short explanation, name its purpose and one important invariant. Then describe one failure mode and how the system responds, one test that gives useful evidence, and one limit that test cannot establish. Finish with a tradeoff you made and a small change you would try live.",
-      "code": "",
       "answerKind": "explain",
-      "starter": "Project:\nInvariant:\nFailure mode and response:\nTest and what it does not prove:\nTradeoff:\nSmall live change:",
-      "placeholder": "Use a project you know, not a prepared project description",
-      "expectedOutput": "",
-      "explanation": "A useful defense connects a claim about behavior to the code or design that enforces it. Be precise about where the guarantee ends: one test can show a case works without proving every schedule, input, or failure path. A concrete tradeoff and small change show you can reason beyond a rehearsed summary.",
-      "checklist": [
-        "State a concrete invariant and where it is enforced.",
-        "Trace a plausible failure and the system's response.",
-        "Name a real test and a specific thing it cannot prove.",
-        "Describe a tradeoff with a reason, not just a preference.",
-        "Propose a small change that can be explained and checked."
+      "variants": [
+        {
+          "id": "D05",
+          "title": "Defend a project you know",
+          "prompt": "Choose a project you know well. In a short explanation, name its purpose and one important invariant. Then describe one failure mode and how the system responds, one test that gives useful evidence, and one limit that test cannot establish. Finish with a tradeoff you made and a small change you would try live.",
+          "code": "",
+          "starter": "Project:\nInvariant:\nFailure mode and response:\nTest and what it does not prove:\nTradeoff:\nSmall live change:",
+          "placeholder": "Use a project you know, not a prepared project description",
+          "expectedOutput": "",
+          "explanation": "A useful defense connects a claim about behavior to the code or design that enforces it. Be precise about where the guarantee ends: one test can show a case works without proving every schedule, input, or failure path. A concrete tradeoff and small change show you can reason beyond a rehearsed summary.",
+          "checklist": [
+            "State a concrete invariant and where it is enforced.",
+            "Trace a plausible failure and the system's response.",
+            "Name a real test and a specific thing it cannot prove.",
+            "Describe a tradeoff with a reason, not just a preference.",
+            "Propose a small change that can be explained and checked."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "C02",
+      "title": "Pointers, const, and temporaries",
+      "summary": "Trace writes through pointers and references, and read const rules without guessing.",
+      "answerKind": "output",
+      "variants": [
+        {
+          "id": "C02",
+          "title": "A reference parameter that writes",
+          "prompt": "Write every printed line in order. Give only the output.",
+          "code": "#include <iostream>\n\nvoid show(const int& value) { std::cout << \"show \" << value << \"\\n\"; }\nvoid add(int& value) { value += 5; }\n\nint main() {\n  int n = 2;\n  show(n);\n  add(n);\n  show(n);\n  std::cout << n << \"\\n\";\n}",
+          "starter": "",
+          "placeholder": "One output line per line",
+          "expectedOutput": "show 2\nshow 7\n7",
+          "explanation": "show borrows n and only reads it. add takes a non-const reference, so value is another name for n and the write reaches the caller. The final print reads the same object.",
+          "checklist": [
+            "A non-const reference parameter can mutate the caller's object.",
+            "A const reference parameter still borrows the object, it just cannot write through this name.",
+            "No copy of n is made by either call."
+          ]
+        },
+        {
+          "id": "C02-2",
+          "title": "Const on both sides of the star",
+          "prompt": "Write the program output exactly. Give only the output.",
+          "code": "#include <iostream>\n\nint main() {\n  int a = 4;\n  int b = 7;\n  int* const p = &a;\n  const int* q = &a;\n  *p = 9;\n  q = &b;\n  std::cout << a << \" \" << *q << \"\\n\";\n  std::cout << *p << \" \" << b << \"\\n\";\n}",
+          "starter": "",
+          "placeholder": "One output line per line",
+          "expectedOutput": "9 7\n9 7",
+          "explanation": "int* const fixes the pointer, not the integer, so *p = 9 writes a. const int* fixes the integer as seen through q, so q can be reseated to b. The first line reads a and b; the second reads a through p and b directly.",
+          "checklist": [
+            "int* const means the pointer cannot point elsewhere.",
+            "const int* means the pointee cannot be written through this pointer.",
+            "Reseating q changes only the pointer."
+          ]
+        },
+        {
+          "id": "C02-3",
+          "title": "A temporary lives to the end of its statement",
+          "prompt": "Write every printed line in order. Give only the output.",
+          "code": "#include <iostream>\n\nstruct Temp {\n  int value;\n  explicit Temp(int v) : value(v) { std::cout << \"make \" << value << \"\\n\"; }\n  ~Temp() { std::cout << \"drop \" << value << \"\\n\"; }\n};\n\nvoid use(const Temp& temp) { std::cout << \"use \" << temp.value << \"\\n\"; }\n\nint main() {\n  std::cout << \"before\\n\";\n  use(Temp{3});\n  std::cout << \"after\\n\";\n}",
+          "starter": "",
+          "placeholder": "One output line per line",
+          "expectedOutput": "before\nmake 3\nuse 3\ndrop 3\nafter",
+          "explanation": "Temp{3} is a temporary. The const reference parameter binds to it without a copy, and the temporary is destroyed at the end of the full expression, which is after use returns and before after prints.",
+          "checklist": [
+            "A const reference can bind to a temporary.",
+            "Binding the reference does not copy the object.",
+            "The temporary dies at the end of the full expression."
+          ]
+        },
+        {
+          "id": "C02-4",
+          "title": "Pointer arithmetic over an array",
+          "prompt": "Write every printed line in order. Give only the output.",
+          "code": "#include <iostream>\n\nint main() {\n  int values[4] = {1, 2, 3, 4};\n  int* p = values;\n  std::cout << *p << \" \" << *(p + 2) << \"\\n\";\n  ++p;\n  *p = 20;\n  std::cout << values[1] << \" \" << p[2] << \"\\n\";\n}",
+          "starter": "",
+          "placeholder": "One output line per line",
+          "expectedOutput": "1 3\n20 4",
+          "explanation": "p starts at values[0]. p + 2 points at values[2], so the first line prints 1 and 3. ++p moves p to values[1], and the write changes that slot to 20. p[2] is values[3], which is 4.",
+          "checklist": [
+            "Array indexing is pointer arithmetic from the first element.",
+            "Incrementing a pointer moves it by one element, not one byte.",
+            "A write through a pointer changes the array slot."
+          ]
+        },
+        {
+          "id": "C02-5",
+          "title": "A const reference is a view",
+          "prompt": "Write the program output in order. Give only the output.",
+          "code": "#include <iostream>\n\nint main() {\n  int x = 1;\n  const int& view = x;\n  x = 8;\n  std::cout << view << \"\\n\";\n  int y = 2;\n  const int& other = y;\n  y = 9;\n  std::cout << other << \" \" << x << \"\\n\";\n}",
+          "starter": "",
+          "placeholder": "One output line per line",
+          "expectedOutput": "8\n9 8",
+          "explanation": "view names x, so changing x changes what view reads. other names y for the same reason. The const on the reference protects the view from writing through that name; it does not freeze the object.",
+          "checklist": [
+            "A const reference is a read-only name for an object.",
+            "The object can still change through another name.",
+            "The reference does not take a snapshot."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "C04",
+      "title": "Move semantics and moved-from state",
+      "summary": "Trace moves, copies, and the state a moved-from object is left in.",
+      "answerKind": "output",
+      "variants": [
+        {
+          "id": "C04",
+          "title": "A move constructor with a sentinel",
+          "prompt": "Write every printed line in order. Give only the output.",
+          "code": "#include <iostream>\n#include <utility>\n\nstruct Box {\n  int value;\n  explicit Box(int v) : value(v) { std::cout << \"make \" << value << \"\\n\"; }\n  Box(const Box& other) : value(other.value) { std::cout << \"copy \" << value << \"\\n\"; }\n  Box(Box&& other) noexcept : value(other.value) {\n    other.value = -1;\n    std::cout << \"move \" << value << \"\\n\";\n  }\n  ~Box() { std::cout << \"drop \" << value << \"\\n\"; }\n};\n\nint main() {\n  Box a{3};\n  Box b{std::move(a)};\n  std::cout << \"a \" << a.value << \" b \" << b.value << \"\\n\";\n}",
+          "starter": "",
+          "placeholder": "One output line per line",
+          "expectedOutput": "make 3\nmove 3\na -1 b 3\ndrop 3\ndrop -1",
+          "explanation": "The move constructor takes the value and writes the sentinel -1 into the source. b owns 3, and a is left in the state this type documents. Destruction follows reverse construction order.",
+          "checklist": [
+            "A move constructor transfers the value and leaves the source in a documented state.",
+            "The moved-from object still exists and still has a destructor.",
+            "std::move does not move by itself; it produces an rvalue reference."
+          ]
+        },
+        {
+          "id": "C04-2",
+          "title": "Moving a const object copies",
+          "prompt": "Write the complete output. Give only the output.",
+          "code": "#include <iostream>\n#include <utility>\n\nstruct Box {\n  int value;\n  explicit Box(int v) : value(v) { std::cout << \"make \" << value << \"\\n\"; }\n  Box(const Box& other) : value(other.value) { std::cout << \"copy \" << value << \"\\n\"; }\n  Box(Box&& other) noexcept : value(other.value) { std::cout << \"move \" << value << \"\\n\"; }\n  ~Box() { std::cout << \"drop \" << value << \"\\n\"; }\n};\n\nint main() {\n  const Box a{5};\n  Box b{std::move(a)};\n  std::cout << a.value << \" \" << b.value << \"\\n\";\n}",
+          "starter": "",
+          "placeholder": "One output line per line",
+          "expectedOutput": "make 5\ncopy 5\n5 5\ndrop 5\ndrop 5",
+          "explanation": "std::move(a) produces a const rvalue reference. A move constructor needs a non-const rvalue reference, so overload resolution falls back to the copy constructor. a is unchanged.",
+          "checklist": [
+            "A const object cannot be moved from.",
+            "std::move on a const object still selects the copy constructor.",
+            "The copy leaves the source untouched."
+          ]
+        },
+        {
+          "id": "C04-3",
+          "title": "Return by value is elided",
+          "prompt": "Write every printed line in order. Give only the output.",
+          "code": "#include <iostream>\n\nstruct Box {\n  int value;\n  explicit Box(int v) : value(v) { std::cout << \"make \" << value << \"\\n\"; }\n  Box(const Box& other) : value(other.value) { std::cout << \"copy \" << value << \"\\n\"; }\n  Box(Box&& other) noexcept : value(other.value) { std::cout << \"move \" << value << \"\\n\"; }\n  ~Box() { std::cout << \"drop \" << value << \"\\n\"; }\n};\n\nBox make_box(int v) { return Box{v}; }\n\nint main() {\n  Box b = make_box(7);\n  std::cout << b.value << \"\\n\";\n}",
+          "starter": "",
+          "placeholder": "One output line per line",
+          "expectedOutput": "make 7\n7\ndrop 7",
+          "explanation": "C++17 guarantees elision when a prvalue initializes an object of the same type. The Box is constructed directly into b, so neither the copy nor the move constructor runs.",
+          "checklist": [
+            "C++17 makes copy elision mandatory for this return.",
+            "The object is constructed directly in its final location.",
+            "No copy or move trace appears."
+          ]
+        },
+        {
+          "id": "C04-4",
+          "title": "The cast does not move",
+          "prompt": "Write the complete output. Give only the output.",
+          "code": "#include <iostream>\n#include <utility>\n\nstruct Box {\n  int value;\n  explicit Box(int v) : value(v) { std::cout << \"make \" << value << \"\\n\"; }\n  Box(const Box& other) : value(other.value) { std::cout << \"copy \" << value << \"\\n\"; }\n  Box(Box&& other) noexcept : value(other.value) {\n    other.value = -1;\n    std::cout << \"move \" << value << \"\\n\";\n  }\n  ~Box() { std::cout << \"drop \" << value << \"\\n\"; }\n};\n\nint main() {\n  Box a{4};\n  Box&& ref = std::move(a);\n  std::cout << \"bound\\n\";\n  Box b{std::move(ref)};\n  std::cout << \"a \" << a.value << \" b \" << b.value << \"\\n\";\n}",
+          "starter": "",
+          "placeholder": "One output line per line",
+          "expectedOutput": "make 4\nbound\nmove 4\na -1 b 4\ndrop 4\ndrop -1",
+          "explanation": "std::move(a) only produces an rvalue reference; binding ref does not call the move constructor. The move happens when b is constructed from that reference. a is left with the sentinel.",
+          "checklist": [
+            "std::move is a cast to an rvalue reference.",
+            "Binding an rvalue reference does not move anything.",
+            "The move constructor runs at the new object's construction."
+          ]
+        },
+        {
+          "id": "C04-5",
+          "title": "Move assignment changes an existing object",
+          "prompt": "Write every printed line in order. Give only the output.",
+          "code": "#include <iostream>\n#include <utility>\n\nstruct Box {\n  int value;\n  explicit Box(int v) : value(v) { std::cout << \"make \" << value << \"\\n\"; }\n  Box(const Box& other) : value(other.value) { std::cout << \"copy \" << value << \"\\n\"; }\n  Box(Box&& other) noexcept : value(other.value) { other.value = -1; std::cout << \"move \" << value << \"\\n\"; }\n  Box& operator=(Box&& other) noexcept {\n    value = other.value;\n    other.value = -1;\n    std::cout << \"move-assign \" << value << \"\\n\";\n    return *this;\n  }\n  ~Box() { std::cout << \"drop \" << value << \"\\n\"; }\n};\n\nint main() {\n  Box a{1};\n  Box b{2};\n  b = std::move(a);\n  std::cout << \"a \" << a.value << \" b \" << b.value << \"\\n\";\n}",
+          "starter": "",
+          "placeholder": "One output line per line",
+          "expectedOutput": "make 1\nmake 2\nmove-assign 1\na -1 b 1\ndrop 1\ndrop -1",
+          "explanation": "The move assignment operator runs because b already exists. It overwrites b's value with a's, then leaves a with the sentinel. Destruction prints the current values.",
+          "checklist": [
+            "Move construction and move assignment are different operations.",
+            "Assignment reuses the destination object.",
+            "The moved-from source is still destructible."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "C06",
+      "title": "Slicing and virtual dispatch",
+      "summary": "Predict slicing, dispatch, destructor order, and name hiding.",
+      "answerKind": "output",
+      "variants": [
+        {
+          "id": "C06",
+          "title": "Passing a derived object by value",
+          "prompt": "Write every printed line in order. Give only the output.",
+          "code": "#include <iostream>\n\nstruct Base {\n  virtual void speak() const { std::cout << \"base\\n\"; }\n  virtual ~Base() = default;\n};\nstruct Derived : Base {\n  void speak() const override { std::cout << \"derived\\n\"; }\n};\n\nvoid call(Base value) { value.speak(); }\n\nint main() {\n  Derived d;\n  call(d);\n  d.speak();\n}",
+          "starter": "",
+          "placeholder": "One output line per line",
+          "expectedOutput": "base\nderived",
+          "explanation": "The by-value parameter is a Base, so the Derived part is sliced away. Inside call, the dynamic type is Base and the base speak runs. The direct call on d still uses Derived.",
+          "checklist": [
+            "A by-value base parameter copies only the base subobject.",
+            "Virtual dispatch needs a reference or pointer to the original object.",
+            "The derived part is gone in the copy."
+          ]
+        },
+        {
+          "id": "C06-2",
+          "title": "Dispatch through a base reference",
+          "prompt": "Write the program output in order. Give only the output.",
+          "code": "#include <iostream>\n\nstruct Base {\n  virtual void speak() const { std::cout << \"base\\n\"; }\n  virtual ~Base() = default;\n};\nstruct Derived : Base {\n  void speak() const override { std::cout << \"derived\\n\"; }\n};\n\nvoid call(const Base& value) { value.speak(); }\n\nint main() {\n  Derived d;\n  Base& ref = d;\n  call(ref);\n  ref.speak();\n}",
+          "starter": "",
+          "placeholder": "One output line per line",
+          "expectedOutput": "derived\nderived",
+          "explanation": "The reference binds to the Derived object, so the virtual call resolves through the object's dynamic type. Both calls run Derived::speak.",
+          "checklist": [
+            "A base reference preserves the dynamic type.",
+            "Virtual dispatch follows the object, not the reference type.",
+            "The derived object is not sliced."
+          ]
+        },
+        {
+          "id": "C06-3",
+          "title": "Virtual destructor order",
+          "prompt": "Write every printed line in order. Give only the output.",
+          "code": "#include <iostream>\n\nstruct Base {\n  virtual ~Base() { std::cout << \"base dtor\\n\"; }\n};\nstruct Derived : Base {\n  ~Derived() override { std::cout << \"derived dtor\\n\"; }\n};\n\nint main() {\n  Base* p = new Derived;\n  delete p;\n}",
+          "starter": "",
+          "placeholder": "One output line per line",
+          "expectedOutput": "derived dtor\nbase dtor",
+          "explanation": "The virtual destructor makes delete p start the Derived destructor. The derived body runs first, then the base body, so destruction follows the reverse of construction.",
+          "checklist": [
+            "A virtual destructor is required for deletion through a base pointer.",
+            "The derived destructor runs before the base destructor.",
+            "Without virtual, deleting through the base would be undefined behavior."
+          ]
+        },
+        {
+          "id": "C06-4",
+          "title": "A derived overload hides the base set",
+          "prompt": "Write every printed line in order. Give only the output.",
+          "code": "#include <iostream>\n\nstruct Base {\n  virtual void f(int) { std::cout << \"base int\\n\"; }\n  virtual void f(double) { std::cout << \"base double\\n\"; }\n};\nstruct Derived : Base {\n  void f(int) override { std::cout << \"derived int\\n\"; }\n};\n\nint main() {\n  Derived d;\n  d.f(1);\n  d.f(2.5);\n  Base& b = d;\n  b.f(2.5);\n}",
+          "starter": "",
+          "placeholder": "One output line per line",
+          "expectedOutput": "derived int\nderived int\nbase double",
+          "explanation": "Declaring f in Derived hides every Base overload with that name. d.f(2.5) converts 2.5 to int and calls Derived::f(int). The base reference sees both Base overloads, so b.f(2.5) calls the double version.",
+          "checklist": [
+            "A derived member function hides all base overloads with the same name.",
+            "Use a using declaration to bring the base overloads back.",
+            "A base reference sees the base overload set."
+          ]
+        },
+        {
+          "id": "C06-5",
+          "title": "A vector of base pointers",
+          "prompt": "Write the program output. Give only the output.",
+          "code": "#include <iostream>\n#include <memory>\n#include <vector>\n\nstruct Shape {\n  virtual int sides() const { return 0; }\n  virtual ~Shape() = default;\n};\nstruct Tri : Shape { int sides() const override { return 3; } };\nstruct Sq : Shape { int sides() const override { return 4; } };\n\nint main() {\n  std::vector<std::unique_ptr<Shape>> shapes;\n  shapes.push_back(std::make_unique<Tri>());\n  shapes.push_back(std::make_unique<Sq>());\n  int total = 0;\n  for (const auto& shape : shapes) total += shape->sides();\n  std::cout << total << \"\\n\";\n}",
+          "starter": "",
+          "placeholder": "One output line per line",
+          "expectedOutput": "7",
+          "explanation": "The vector stores pointers to the base, so each object keeps its dynamic type. The virtual call returns 3 and 4, and the total is 7. unique_ptr owns and destroys each concrete object.",
+          "checklist": [
+            "Store polymorphic objects by pointer or reference, not by value.",
+            "Virtual dispatch works through a base pointer.",
+            "A virtual destructor makes unique_ptr deletion safe."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "C08",
+      "title": "Stack unwinding",
+      "summary": "Follow destruction when an exception leaves a scope.",
+      "answerKind": "output",
+      "variants": [
+        {
+          "id": "C08",
+          "title": "Two locals and a throw",
+          "prompt": "Write every printed line in order. Give only the output.",
+          "code": "#include <iostream>\n\nstruct Mark {\n  char name;\n  explicit Mark(char n) : name(n) { std::cout << \"enter \" << name << \"\\n\"; }\n  ~Mark() { std::cout << \"leave \" << name << \"\\n\"; }\n};\n\nvoid work() {\n  Mark first{'A'};\n  Mark second{'B'};\n  throw 7;\n}\n\nint main() {\n  try {\n    work();\n  } catch (int value) {\n    std::cout << \"caught \" << value << \"\\n\";\n  }\n  std::cout << \"done\\n\";\n}",
+          "starter": "",
+          "placeholder": "One output line per line",
+          "expectedOutput": "enter A\nenter B\nleave B\nleave A\ncaught 7\ndone",
+          "explanation": "The throw starts unwinding work. second is destroyed before first because it was constructed later. The catch runs after both destructors, then done prints.",
+          "checklist": [
+            "An exception exits every active scope on the way to the handler.",
+            "Locals are destroyed in reverse construction order.",
+            "The handler runs after unwinding finishes."
+          ]
+        },
+        {
+          "id": "C08-2",
+          "title": "A constructor that throws",
+          "prompt": "Write every printed line in order. Give only the output.",
+          "code": "#include <iostream>\n\nstruct Part {\n  char name;\n  explicit Part(char n) : name(n) { std::cout << \"build \" << name << \"\\n\"; }\n  ~Part() { std::cout << \"drop \" << name << \"\\n\"; }\n};\nstruct Whole {\n  Part first;\n  Part second;\n  Whole() : first{'A'}, second{'B'} {\n    std::cout << \"body\\n\";\n    throw 1;\n  }\n  ~Whole() { std::cout << \"drop whole\\n\"; }\n};\n\nint main() {\n  try {\n    Whole whole;\n  } catch (int) {\n    std::cout << \"caught\\n\";\n  }\n}",
+          "starter": "",
+          "placeholder": "One output line per line",
+          "expectedOutput": "build A\nbuild B\nbody\ndrop B\ndrop A\ncaught",
+          "explanation": "The members are constructed before the constructor body. When the body throws, the Whole object was never fully constructed, so ~Whole does not run. The completed members are destroyed in reverse order.",
+          "checklist": [
+            "Members are destroyed if the constructor body throws.",
+            "The object's own destructor does not run when its constructor throws.",
+            "Member destruction is the reverse of construction."
+          ]
+        },
+        {
+          "id": "C08-3",
+          "title": "Rethrow leaves the inner scope",
+          "prompt": "Write every printed line in order. Give only the output.",
+          "code": "#include <iostream>\n\nstruct Mark {\n  char name;\n  explicit Mark(char n) : name(n) { std::cout << \"enter \" << name << \"\\n\"; }\n  ~Mark() { std::cout << \"leave \" << name << \"\\n\"; }\n};\n\nvoid inner() {\n  Mark mark{'I'};\n  try {\n    throw 3;\n  } catch (int value) {\n    std::cout << \"inner \" << value << \"\\n\";\n    throw;\n  }\n}\n\nint main() {\n  try {\n    inner();\n  } catch (int value) {\n    std::cout << \"outer \" << value << \"\\n\";\n  }\n}",
+          "starter": "",
+          "placeholder": "One output line per line",
+          "expectedOutput": "enter I\ninner 3\nleave I\nouter 3",
+          "explanation": "The inner catch observes 3 and rethrows. The rethrow leaves inner, so mark is destroyed before the outer handler runs. The outer catch receives the same exception.",
+          "checklist": [
+            "throw; rethrows the current exception.",
+            "The inner scope unwinds before the outer handler runs.",
+            "The exception object keeps its value across the rethrow."
+          ]
+        },
+        {
+          "id": "C08-4",
+          "title": "Catch by value slices",
+          "prompt": "Write every printed line in order. Give only the output.",
+          "code": "#include <iostream>\n\nstruct Base {\n  virtual const char* name() const { return \"base\"; }\n  virtual ~Base() = default;\n};\nstruct Derived : Base {\n  const char* name() const override { return \"derived\"; }\n};\n\nint main() {\n  try {\n    throw Derived{};\n  } catch (Base value) {\n    std::cout << \"value \" << value.name() << \"\\n\";\n  }\n  try {\n    throw Derived{};\n  } catch (const Base& value) {\n    std::cout << \"ref \" << value.name() << \"\\n\";\n  }\n}",
+          "starter": "",
+          "placeholder": "One output line per line",
+          "expectedOutput": "value base\nref derived",
+          "explanation": "A catch by value copies only the Base subobject, so the first handler slices the exception. A catch by reference keeps the dynamic type, so the second handler sees Derived.",
+          "checklist": [
+            "Catch polymorphic exceptions by reference.",
+            "Catch by value slices the exception object.",
+            "The virtual call follows the dynamic type only in the reference case."
+          ]
+        },
+        {
+          "id": "C08-5",
+          "title": "Unwinding through nested scopes",
+          "prompt": "Write every printed line in order. Give only the output.",
+          "code": "#include <iostream>\n\nstruct Mark {\n  char name;\n  explicit Mark(char n) : name(n) { std::cout << \"enter \" << name << \"\\n\"; }\n  ~Mark() { std::cout << \"leave \" << name << \"\\n\"; }\n};\n\nvoid work() {\n  Mark outer{'O'};\n  {\n    Mark inner{'I'};\n    throw 9;\n  }\n}\n\nint main() {\n  try {\n    work();\n  } catch (int value) {\n    std::cout << \"caught \" << value << \"\\n\";\n  }\n}",
+          "starter": "",
+          "placeholder": "One output line per line",
+          "expectedOutput": "enter O\nenter I\nleave I\nleave O\ncaught 9",
+          "explanation": "The throw exits the inner block first, destroying inner, then leaves work and destroys outer. The catch runs after both scopes are gone.",
+          "checklist": [
+            "An exception exits nested scopes from the inside out.",
+            "The handler sees the scopes already destroyed.",
+            "Destruction order is still reverse construction order."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "C07",
+      "title": "Templates and overload resolution",
+      "summary": "Read overload resolution and template deduction from the actual rules.",
+      "answerKind": "output",
+      "variants": [
+        {
+          "id": "C07",
+          "title": "A non-template wins an exact tie",
+          "prompt": "Write every printed line in order. Give only the output.",
+          "code": "#include <iostream>\n\nvoid show(int) { std::cout << \"int\\n\"; }\ntemplate <typename T> void show(T) { std::cout << \"template\\n\"; }\n\nint main() {\n  show(1);\n  show(1.5);\n  show('a');\n}",
+          "starter": "",
+          "placeholder": "One output line per line",
+          "expectedOutput": "int\ntemplate\ntemplate",
+          "explanation": "show(1) matches the non-template exactly, and an exact non-template beats an exact template. The double and the char have no non-template exact match, so the template is used.",
+          "checklist": [
+            "An exact non-template match is preferred over an exact template match.",
+            "The template is a better match than a conversion.",
+            "The argument type decides which call is viable."
+          ]
+        },
+        {
+          "id": "C07-2",
+          "title": "Deduction keeps const on a reference",
+          "prompt": "Write every printed line in order. Give only the output.",
+          "code": "#include <iostream>\n#include <type_traits>\n\ntemplate <typename T> void by_ref(T&) {\n  std::cout << std::is_const<T>::value << \"\\n\";\n}\ntemplate <typename T> void by_const_ref(const T&) {\n  std::cout << std::is_const<T>::value << \"\\n\";\n}\n\nint main() {\n  const int x = 1;\n  by_ref(x);\n  by_const_ref(x);\n}",
+          "starter": "",
+          "placeholder": "One output line per line",
+          "expectedOutput": "1\n0",
+          "explanation": "by_ref takes T&, so T is deduced as const int and is_const is true. by_const_ref already writes the const in the parameter, so T is deduced as int and is_const is false.",
+          "checklist": [
+            "T& keeps the const in the deduced type.",
+            "const T& removes the top-level const before deducing T.",
+            "Read the parameter spelling before predicting the trait."
+          ]
+        },
+        {
+          "id": "C07-3",
+          "title": "Exact match beats a user conversion",
+          "prompt": "Write the program output. Give only the output.",
+          "code": "#include <iostream>\n\nstruct Number {\n  int value;\n  Number(int v) : value(v) {}\n};\n\nvoid show(Number number) { std::cout << \"number \" << number.value << \"\\n\"; }\nvoid show(int value) { std::cout << \"int \" << value << \"\\n\"; }\n\nint main() {\n  show(3);\n  show(Number{4});\n}",
+          "starter": "",
+          "placeholder": "One output line per line",
+          "expectedOutput": "int 3\nnumber 4",
+          "explanation": "show(3) matches the int overload exactly. show(Number{4}) matches the Number overload exactly. Neither call needs the user-defined conversion.",
+          "checklist": [
+            "Exact matches are considered before conversions.",
+            "The braced Number is already the parameter type.",
+            "The overload set is checked for the best conversion sequence."
+          ]
+        },
+        {
+          "id": "C07-4",
+          "title": "Promotion ranks above conversion",
+          "prompt": "Write every printed line in order. Give only the output.",
+          "code": "#include <iostream>\n\nvoid pick(int) { std::cout << \"int\\n\"; }\nvoid pick(double) { std::cout << \"double\\n\"; }\n\nint main() {\n  pick(1);\n  pick(1.0f);\n  pick('a');\n}",
+          "starter": "",
+          "placeholder": "One output line per line",
+          "expectedOutput": "int\ndouble\nint",
+          "explanation": "1 is already int. float promotes to double, which ranks above the conversion to int. char promotes to int, which ranks above the conversion to double.",
+          "checklist": [
+            "A promotion is better than a conversion.",
+            "float to double is a promotion.",
+            "char to int is an integral promotion."
+          ]
+        },
+        {
+          "id": "C07-5",
+          "title": "A constrained template drops out",
+          "prompt": "Write the program output. Give only the output.",
+          "code": "#include <iostream>\n#include <type_traits>\n\ntemplate <typename T, typename = std::enable_if_t<std::is_integral<T>::value>>\nvoid pick(T) { std::cout << \"integral\\n\"; }\n\nvoid pick(double) { std::cout << \"double\\n\"; }\n\nint main() {\n  pick(1);\n  pick(2.5);\n}",
+          "starter": "",
+          "placeholder": "One output line per line",
+          "expectedOutput": "integral\ndouble",
+          "explanation": "The template is only viable when T is integral. pick(1) uses it; pick(2.5) removes it from the overload set, leaving the double overload.",
+          "checklist": [
+            "enable_if removes a template from consideration when the condition is false.",
+            "The remaining overload is chosen normally.",
+            "This is SFINAE, not a runtime branch."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "C03",
+      "title": "RAII and the Rule of Zero",
+      "summary": "Make cleanup follow object lifetime, including early returns and throws.",
+      "answerKind": "code",
+      "variants": [
+        {
+          "id": "C03",
+          "title": "Close the file",
+          "prompt": "Repair File so its handle closes when the object's lifetime ends. Keep the printed order. Submit the complete program.",
+          "code": "#include <cstdio>\n#include <iostream>\n\nstruct File {\n  std::FILE* handle;\n  explicit File(const char* path) : handle(std::fopen(path, \"w\")) {}\n  void write(const char* text) { std::fputs(text, handle); }\n};\n\nint main() {\n  File out{\"note.txt\"};\n  out.write(\"hello\");\n  std::cout << \"done\\n\";\n}",
+          "starter": "#include <cstdio>\n#include <iostream>\n\nstruct File {\n  std::FILE* handle;\n  explicit File(const char* path) : handle(std::fopen(path, \"w\")) {}\n  void write(const char* text) { std::fputs(text, handle); }\n};\n\nint main() {\n  File out{\"note.txt\"};\n  out.write(\"hello\");\n  std::cout << \"done\\n\";\n}",
+          "placeholder": "Paste the repaired C++ program",
+          "expectedOutput": "done\nclose",
+          "explanation": "Let the object own the handle. The destructor runs at the closing brace of main, after the last write and after done prints.\n\n```cpp\nstruct File {\n  std::FILE* handle;\n  explicit File(const char* path) : handle(std::fopen(path, \"w\")) {}\n  ~File() {\n    if (handle) {\n      std::fclose(handle);\n      std::cout << \"close\\n\";\n    }\n  }\n  void write(const char* text) { std::fputs(text, handle); }\n};\n```",
+          "checklist": [
+            "The destructor is the cleanup point for every exit path.",
+            "Close only a handle that opened successfully.",
+            "The print order shows cleanup after the last use."
+          ],
+          "judgeProblem": "practice/exercises/C03"
+        },
+        {
+          "id": "C03-2",
+          "title": "Free the buffer on every exit",
+          "prompt": "Repair Buffer so its allocation is released on the early return. Keep the printed order. Submit the complete program.",
+          "code": "#include <iostream>\n\nstruct Buffer {\n  int* data;\n  explicit Buffer(int size) : data(new int[size]) { data[0] = 7; }\n};\n\nint main() {\n  Buffer buffer{4};\n  std::cout << \"value \" << buffer.data[0] << \"\\n\";\n  if (buffer.data[0] == 7) {\n    std::cout << \"early\\n\";\n    return 0;\n  }\n  std::cout << \"late\\n\";\n}",
+          "starter": "#include <iostream>\n\nstruct Buffer {\n  int* data;\n  explicit Buffer(int size) : data(new int[size]) { data[0] = 7; }\n};\n\nint main() {\n  Buffer buffer{4};\n  std::cout << \"value \" << buffer.data[0] << \"\\n\";\n  if (buffer.data[0] == 7) {\n    std::cout << \"early\\n\";\n    return 0;\n  }\n  std::cout << \"late\\n\";\n}",
+          "placeholder": "Paste the repaired C++ program",
+          "expectedOutput": "value 7\nearly\nfree",
+          "explanation": "The buffer owns the array, so its destructor must release it. The early return still exits main through the same scope, which runs the destructor.\n\n```cpp\nstruct Buffer {\n  int* data;\n  explicit Buffer(int size) : data(new int[size]) { data[0] = 7; }\n  ~Buffer() {\n    delete[] data;\n    std::cout << \"free\\n\";\n  }\n};\n```",
+          "checklist": [
+            "A destructor runs on every path out of a scope, including an early return.",
+            "The allocation and the deallocation use the same form.",
+            "No manual delete is needed at the return site."
+          ],
+          "judgeProblem": "practice/exercises/C03-2"
+        },
+        {
+          "id": "C03-3",
+          "title": "Both resources close when the constructor throws",
+          "prompt": "Repair Pair so both resources close when its constructor throws. Keep the printed order. Submit the complete program.",
+          "code": "#include <iostream>\n#include <stdexcept>\n\nstruct Resource {\n  char name;\n  explicit Resource(char n) : name(n) { std::cout << \"open \" << name << \"\\n\"; }\n  ~Resource() { std::cout << \"close \" << name << \"\\n\"; }\n};\n\nstruct Pair {\n  Resource* first;\n  Resource* second;\n  Pair() : first(new Resource{'A'}), second(new Resource{'B'}) {\n    throw std::runtime_error(\"boom\");\n  }\n  ~Pair() { delete first; delete second; }\n};\n\nint main() {\n  try {\n    Pair pair;\n  } catch (const std::exception&) {\n    std::cout << \"caught\\n\";\n  }\n}",
+          "starter": "#include <iostream>\n#include <stdexcept>\n\nstruct Resource {\n  char name;\n  explicit Resource(char n) : name(n) { std::cout << \"open \" << name << \"\\n\"; }\n  ~Resource() { std::cout << \"close \" << name << \"\\n\"; }\n};\n\nstruct Pair {\n  Resource* first;\n  Resource* second;\n  Pair() : first(new Resource{'A'}), second(new Resource{'B'}) {\n    throw std::runtime_error(\"boom\");\n  }\n  ~Pair() { delete first; delete second; }\n};\n\nint main() {\n  try {\n    Pair pair;\n  } catch (const std::exception&) {\n    std::cout << \"caught\\n\";\n  }\n}",
+          "placeholder": "Paste the repaired C++ program",
+          "expectedOutput": "open A\nopen B\nclose B\nclose A\ncaught",
+          "explanation": "Make each resource a member object. If the constructor body throws, the already-constructed members are destroyed in reverse order. The Pair destructor never runs because the Pair was never fully constructed.\n\n```cpp\nstruct Pair {\n  Resource first;\n  Resource second;\n  Pair() : first{'A'}, second{'B'} {\n    throw std::runtime_error(\"boom\");\n  }\n};\n```",
+          "checklist": [
+            "A constructor that throws does not run its own destructor.",
+            "Already-constructed members are destroyed during unwinding.",
+            "Member objects remove the need for manual deletes."
+          ],
+          "judgeProblem": "practice/exercises/C03-3"
+        },
+        {
+          "id": "C03-4",
+          "title": "Apply the Rule of Zero",
+          "prompt": "Repair Text so copying it is safe. Prefer the Rule of Zero. Submit the complete program.",
+          "code": "#include <cstring>\n#include <iostream>\n\nstruct Text {\n  char* data;\n  explicit Text(const char* text) : data(new char[std::strlen(text) + 1]) {\n    std::strcpy(data, text);\n  }\n  ~Text() { delete[] data; }\n};\n\nvoid show(Text text) { std::cout << text.data << \"\\n\"; }\n\nint main() {\n  Text text{\"hello\"};\n  show(text);\n}",
+          "starter": "#include <cstring>\n#include <iostream>\n\nstruct Text {\n  char* data;\n  explicit Text(const char* text) : data(new char[std::strlen(text) + 1]) {\n    std::strcpy(data, text);\n  }\n  ~Text() { delete[] data; }\n};\n\nvoid show(Text text) { std::cout << text.data << \"\\n\"; }\n\nint main() {\n  Text text{\"hello\"};\n  show(text);\n}",
+          "placeholder": "Paste the repaired C++ program",
+          "expectedOutput": "hello",
+          "explanation": "The raw pointer plus a destructor gives the class a shallow default copy, so the copy and the original delete the same allocation. Replace the pointer with `std::string` and borrow the object in `show`. The compiler now generates correct copy and move operations.\n\n```cpp\nstruct Text {\n  std::string data;\n  explicit Text(const char* text) : data(text) {}\n};\n\nvoid show(const Text& text) { std::cout << text.data << \"\\n\"; }\n```",
+          "checklist": [
+            "The Rule of Zero means no user-declared copy, move, or destructor.",
+            "A standard container manages its own storage.",
+            "Pass by const reference when the function only reads."
+          ],
+          "judgeProblem": "practice/exercises/C03-4"
+        },
+        {
+          "id": "C03-5",
+          "title": "Release the lock on the early return",
+          "prompt": "Repair work so the lock is released on the early return. Keep the printed order. Submit the complete program.",
+          "code": "#include <iostream>\n\nstruct Lock {\n  void lock() { std::cout << \"locked\\n\"; }\n  void unlock() { std::cout << \"unlocked\\n\"; }\n};\n\nvoid work(Lock& lock) {\n  lock.lock();\n  std::cout << \"work\\n\";\n  if (true) return;\n  lock.unlock();\n}\n\nint main() {\n  Lock lock;\n  work(lock);\n  std::cout << \"done\\n\";\n}",
+          "starter": "#include <iostream>\n\nstruct Lock {\n  void lock() { std::cout << \"locked\\n\"; }\n  void unlock() { std::cout << \"unlocked\\n\"; }\n};\n\nvoid work(Lock& lock) {\n  lock.lock();\n  std::cout << \"work\\n\";\n  if (true) return;\n  lock.unlock();\n}\n\nint main() {\n  Lock lock;\n  work(lock);\n  std::cout << \"done\\n\";\n}",
+          "placeholder": "Paste the repaired C++ program",
+          "expectedOutput": "locked\nwork\nunlocked\ndone",
+          "explanation": "Wrap the lock in a guard whose destructor unlocks. The early return still destroys the guard, so the unlock happens before done prints.\n\n```cpp\nstruct Guard {\n  Lock& lock;\n  explicit Guard(Lock& value) : lock(value) { lock.lock(); }\n  ~Guard() { lock.unlock(); }\n};\n\nvoid work(Lock& lock) {\n  Guard guard{lock};\n  std::cout << \"work\\n\";\n  if (true) return;\n}\n```",
+          "checklist": [
+            "Acquire in the constructor and release in the destructor.",
+            "The guard is a local, so every exit path destroys it.",
+            "The lock outlives the guard."
+          ],
+          "judgeProblem": "practice/exercises/C03-5"
+        }
+      ]
+    },
+    {
+      "id": "C05",
+      "title": "Vector invalidation",
+      "summary": "Repair code that keeps a pointer, reference, or iterator across vector mutation.",
+      "answerKind": "code",
+      "variants": [
+        {
+          "id": "C05",
+          "title": "A pointer across insert",
+          "prompt": "Repair the program so it prints the original first value and the new front value. Do not dereference a pointer captured before insert. Submit the complete program.",
+          "code": "#include <iostream>\n#include <vector>\n\nint main() {\n  std::vector<int> values{10, 20};\n  int* first = &values[0];\n  values.insert(values.begin(), 5);\n  std::cout << *first << \"\\n\";\n  std::cout << values.front() << \"\\n\";\n}",
+          "starter": "#include <iostream>\n#include <vector>\n\nint main() {\n  std::vector<int> values{10, 20};\n  int* first = &values[0];\n  values.insert(values.begin(), 5);\n  std::cout << *first << \"\\n\";\n  std::cout << values.front() << \"\\n\";\n}",
+          "placeholder": "Paste the repaired C++ program",
+          "expectedOutput": "10\n5",
+          "explanation": "`insert` may reallocate, which invalidates every pointer and reference into the vector. Save the value before the mutation, or reacquire the element after it.\n\n```cpp\nstd::vector<int> values{10, 20};\nconst int first = values[0];\nvalues.insert(values.begin(), 5);\nstd::cout << first << \"\\n\";\nstd::cout << values.front() << \"\\n\";\n```",
+          "checklist": [
+            "insert can invalidate all pointers and references into the vector.",
+            "Save the value when the old value is what you need.",
+            "Reacquire the element when the current value is what you need."
+          ],
+          "judgeProblem": "practice/exercises/C05"
+        },
+        {
+          "id": "C05-2",
+          "title": "A reference across push_back",
+          "prompt": "Repair the program so it prints the saved second value and the current second value. Do not use a reference that push_back may invalidate. Submit the complete program.",
+          "code": "#include <iostream>\n#include <vector>\n\nint main() {\n  std::vector<int> values{3, 4};\n  int& second = values[1];\n  values.push_back(5);\n  std::cout << second << \"\\n\";\n  std::cout << values[1] << \"\\n\";\n}",
+          "starter": "#include <iostream>\n#include <vector>\n\nint main() {\n  std::vector<int> values{3, 4};\n  int& second = values[1];\n  values.push_back(5);\n  std::cout << second << \"\\n\";\n  std::cout << values[1] << \"\\n\";\n}",
+          "placeholder": "Paste the repaired C++ program",
+          "expectedOutput": "4\n4",
+          "explanation": "The reference names a slot inside the vector's storage. `push_back` can reallocate that storage, so the reference dangles. A copy keeps the value.\n\n```cpp\nstd::vector<int> values{3, 4};\nconst int second = values[1];\nvalues.push_back(5);\nstd::cout << second << \"\\n\";\nstd::cout << values[1] << \"\\n\";\n```",
+          "checklist": [
+            "A reference into a vector is invalidated by reallocation.",
+            "A value copy survives reallocation.",
+            "The current element must be read through the vector again."
+          ],
+          "judgeProblem": "practice/exercises/C05-2"
+        },
+        {
+          "id": "C05-3",
+          "title": "An iterator across erase",
+          "prompt": "Repair the loop so it erases every even value and prints the remaining values. Use the iterator erase returns. Submit the complete program.",
+          "code": "#include <iostream>\n#include <vector>\n\nint main() {\n  std::vector<int> values{2, 4, 1};\n  for (auto it = values.begin(); it != values.end(); ++it) {\n    if (*it % 2 == 0) {\n      values.erase(it);\n    }\n  }\n  for (int value : values) std::cout << value << \" \";\n  std::cout << \"\\n\";\n}",
+          "starter": "#include <iostream>\n#include <vector>\n\nint main() {\n  std::vector<int> values{2, 4, 1};\n  for (auto it = values.begin(); it != values.end(); ++it) {\n    if (*it % 2 == 0) {\n      values.erase(it);\n    }\n  }\n  for (int value : values) std::cout << value << \" \";\n  std::cout << \"\\n\";\n}",
+          "placeholder": "Paste the repaired C++ program",
+          "expectedOutput": "1 ",
+          "explanation": "`erase` invalidates the iterator at the erased position and every iterator after it. Use the iterator that `erase` returns, and only increment on the path where nothing was erased.\n\n```cpp\nfor (auto it = values.begin(); it != values.end(); ) {\n  if (*it % 2 == 0) {\n    it = values.erase(it);\n  } else {\n    ++it;\n  }\n}\n```",
+          "checklist": [
+            "erase returns the iterator to the next element.",
+            "Do not increment an iterator that erase invalidated.",
+            "The loop increment only runs when no erase happened."
+          ],
+          "judgeProblem": "practice/exercises/C05-3"
+        },
+        {
+          "id": "C05-4",
+          "title": "Reserve is not permanent",
+          "prompt": "Repair the program so it prints the original first value and the final size. Do not use a pointer captured before the vector grows past its reserve. Submit the complete program.",
+          "code": "#include <iostream>\n#include <vector>\n\nint main() {\n  std::vector<int> values;\n  values.reserve(2);\n  values.push_back(1);\n  values.push_back(2);\n  int* first = &values[0];\n  values.push_back(3);\n  std::cout << *first << \"\\n\";\n  std::cout << values.size() << \"\\n\";\n}",
+          "starter": "#include <iostream>\n#include <vector>\n\nint main() {\n  std::vector<int> values;\n  values.reserve(2);\n  values.push_back(1);\n  values.push_back(2);\n  int* first = &values[0];\n  values.push_back(3);\n  std::cout << *first << \"\\n\";\n  std::cout << values.size() << \"\\n\";\n}",
+          "placeholder": "Paste the repaired C++ program",
+          "expectedOutput": "1\n3",
+          "explanation": "`reserve` only guarantees capacity until the size passes that capacity. The third `push_back` reallocates, so a pointer captured before it dangles. Save the value or reacquire the element.\n\n```cpp\nconst int first = values[0];\nvalues.push_back(3);\nstd::cout << first << \"\\n\";\nstd::cout << values.size() << \"\\n\";\n```",
+          "checklist": [
+            "reserve sets capacity, not a permanent address guarantee.",
+            "Growth past capacity reallocates and invalidates views.",
+            "Save the value when the old value is what matters."
+          ],
+          "judgeProblem": "practice/exercises/C05-4"
+        },
+        {
+          "id": "C05-5",
+          "title": "Erasing inside a range-for",
+          "prompt": "Repair the loop so it erases every even value without invalidating the loop. Print the remaining values. Submit the complete program.",
+          "code": "#include <algorithm>\n#include <iostream>\n#include <vector>\n\nint main() {\n  std::vector<int> values{1, 2, 3, 4, 5, 6};\n  for (int value : values) {\n    if (value % 2 == 0) {\n      values.erase(std::find(values.begin(), values.end(), value));\n    }\n  }\n  for (int value : values) std::cout << value << \" \";\n  std::cout << \"\\n\";\n}",
+          "starter": "#include <algorithm>\n#include <iostream>\n#include <vector>\n\nint main() {\n  std::vector<int> values{1, 2, 3, 4, 5, 6};\n  for (int value : values) {\n    if (value % 2 == 0) {\n      values.erase(std::find(values.begin(), values.end(), value));\n    }\n  }\n  for (int value : values) std::cout << value << \" \";\n  std::cout << \"\\n\";\n}",
+          "placeholder": "Paste the repaired C++ program",
+          "expectedOutput": "1 3 5 ",
+          "explanation": "A range-for loop holds an iterator into the vector. Erasing inside the loop invalidates that iterator. Use an explicit iterator loop and the iterator returned by `erase`.\n\n```cpp\nfor (auto it = values.begin(); it != values.end(); ) {\n  if (*it % 2 == 0) {\n    it = values.erase(it);\n  } else {\n    ++it;\n  }\n}\n```",
+          "checklist": [
+            "A range-for loop is an iterator loop with hidden state.",
+            "Erasing inside it invalidates the hidden iterator.",
+            "Use the iterator returned by erase."
+          ],
+          "judgeProblem": "practice/exercises/C05-5"
+        }
+      ]
+    },
+    {
+      "id": "C09",
+      "title": "Undefined behavior and tools",
+      "summary": "Name the undefined behavior, choose the tool, and state what its evidence proves.",
+      "answerKind": "explain",
+      "variants": [
+        {
+          "id": "C09",
+          "title": "Signed overflow decides a branch",
+          "prompt": "This code adds one to the largest int and then checks the sign. Name the rule it violates, give the smallest sanitizer command that exposes it, and say what that evidence cannot prove.",
+          "code": "#include <climits>\n\nbool positive(int value) {\n  int next = value + 1;\n  return next > 0;\n}",
+          "starter": "",
+          "placeholder": "Rule, command, evidence, and limit",
+          "expectedOutput": "",
+          "explanation": "Signed integer overflow is undefined behavior. The compiler may assume it never happens and optimize the branch away. Build with `-fsanitize=undefined -fno-sanitize-recover=all` and run the smallest reproduction. UBSan reports the overflowing operation with a source location. That proves this execution reached the operation; it does not prove every path or every optimization is safe. Fix the arithmetic with a wider type or an explicit bounds check before the addition.",
+          "checklist": [
+            "Name signed overflow as undefined behavior, not wrapping.",
+            "Give the UBSan flags and the reproduction command.",
+            "State the source location the report provides.",
+            "Name what the report cannot prove: other inputs and optimizer assumptions."
+          ]
+        },
+        {
+          "id": "C09-2",
+          "title": "A reference to a dead local",
+          "prompt": "A function returns a const reference to a local string. Describe the lifetime failure, the sanitizer that can see it, and the first thing you would change.",
+          "code": "const std::string& label() {\n  std::string text = \"dojo\";\n  return text;\n}",
+          "starter": "",
+          "placeholder": "Lifetime, tool, report, repair",
+          "expectedOutput": "",
+          "explanation": "The local string's lifetime ends when the function returns, so the caller holds a dangling reference. Reading it is use-after-scope or use-after-free depending on storage. Build with `-fsanitize=address -fsanitize-address-use-after-scope` and call the function. ASan reports the stack frame that owned the object and the read that followed. A sanitizer only catches executions it observes, so it cannot prove no other dangling reference exists. Return by value, or return a reference to an object whose owner outlives the call.",
+          "checklist": [
+            "The local dies at the return, before the caller reads it.",
+            "ASan with use-after-scope is the right first tool.",
+            "The report names the allocation and the use.",
+            "The fix is a value return or a longer-lived owner."
+          ]
+        },
+        {
+          "id": "C09-3",
+          "title": "An uninitialized read",
+          "prompt": "A local int is read before it is written. Explain why UBSan may stay silent, which tool to use instead, and what evidence you need.",
+          "code": "int score;\nif (score > 0) {\n  use(score);\n}",
+          "starter": "",
+          "placeholder": "Why UBSan misses it, the tool, and the origin",
+          "expectedOutput": "",
+          "explanation": "Reading an uninitialized automatic variable is undefined behavior. UBSan does not track uninitialized memory, so it can stay silent. Use MemorySanitizer with `-fsanitize=memory -fno-omit-frame-pointer` in a Clang build, or Valgrind with `--track-origins=yes`. The report should name the uninitialized allocation and the branch that consumed it. That evidence covers the observed path; it does not establish that every path initializes the value. Initialize the variable at declaration or restructure so the first read follows a write.",
+          "checklist": [
+            "UBSan is not an uninitialized-memory tool.",
+            "MSan or Valgrind with origin tracking is the right choice.",
+            "Name the origin and the consuming branch.",
+            "The fix is initialization at the point of declaration."
+          ]
+        },
+        {
+          "id": "C09-4",
+          "title": "One past the end",
+          "prompt": "This code indexes a vector at size(). Name the failure, the two ways to catch it in a debug or sanitized build, and which one changes the production behavior.",
+          "code": "std::vector<int> values{1, 2, 3};\nint last = values[values.size()];",
+          "starter": "",
+          "placeholder": "Failure, two checks, behavior change",
+          "expectedOutput": "",
+          "explanation": "Indexing at `size()` is out of bounds and undefined behavior. ASan with `-fsanitize=address` catches the heap access when the vector's storage is instrumented. A debug standard library with `-D_GLIBCXX_ASSERTIONS` or debug iterators checks the index and aborts with a library message. The `at()` call is different: it throws `std::out_of_range` in every build, so it changes behavior rather than only instrumenting it. Prefer a checked access when the index is not proven, and keep the boundary test.",
+          "checklist": [
+            "Name the out-of-bounds access.",
+            "ASan and debug assertions are different evidence paths.",
+            "at() throws in production, so it is a behavior change.",
+            "Add a boundary test that fails before the fix."
+          ]
+        },
+        {
+          "id": "C09-5",
+          "title": "A race ASan will not see",
+          "prompt": "Two threads increment a plain int. Explain why ASan is the wrong tool, what TSan reports, and what its report cannot prove.",
+          "code": "int counter = 0;\n\nvoid bump() {\n  for (int i = 0; i < 1000; ++i) ++counter;\n}",
+          "starter": "",
+          "placeholder": "Race, tool, report, fix",
+          "expectedOutput": "",
+          "explanation": "The increment is a read-modify-write with no synchronization, so the two threads race. ASan checks memory validity, not ordering, and will not report it. ThreadSanitizer with `-fsanitize=thread` records the conflicting accesses and prints both stacks plus the lock or atomic that would have ordered them. TSan only reports races it observes during that run, so a clean run is not proof. Replace the counter with `std::atomic<int>` or protect it with the same mutex on every access.",
+          "checklist": [
+            "ASan does not detect data races.",
+            "TSan reports both conflicting stacks.",
+            "The report is timing-dependent, so a clean run is not proof.",
+            "The smallest fix is an atomic or one shared mutex."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "C10",
+      "title": "Races and happens-before",
+      "summary": "Name the race, the happens-before edge, and the smallest correct change.",
+      "answerKind": "explain",
+      "variants": [
+        {
+          "id": "C10",
+          "title": "A non-atomic counter",
+          "prompt": "Two threads run the same increment. State the race, the smallest synchronization change, and the happens-before edge your change creates.",
+          "code": "int counter = 0;\n\nvoid bump() {\n  for (int i = 0; i < 1000; ++i) ++counter;\n}",
+          "starter": "",
+          "placeholder": "Race, fix, happens-before edge",
+          "expectedOutput": "",
+          "explanation": "The read-modify-write is not atomic, so increments can be lost. The smallest change is `std::atomic<int>` with `fetch_add(1)`, or a mutex around every increment. An atomic read-modify-write makes the operation indivisible and gives each thread a well-defined modification order. A mutex creates a happens-before edge from unlock to the next lock. An atomic does not make a larger multi-field invariant atomic; if more than the counter must stay consistent, use the mutex.",
+          "checklist": [
+            "Name the lost update, not just the missing lock.",
+            "Offer atomic and mutex, and pick the smaller one for one counter.",
+            "State the happens-before edge the chosen fix creates.",
+            "Name the boundary where atomic is no longer enough."
+          ]
+        },
+        {
+          "id": "C10-2",
+          "title": "Two fields are not one invariant",
+          "prompt": "A struct holds a count and a total that must agree. Two threads update both fields under separate atomics. Explain why the pair can still be observed inconsistent and what you would use instead.",
+          "code": "",
+          "starter": "",
+          "placeholder": "Why the pair tears and the fix",
+          "expectedOutput": "",
+          "explanation": "Each atomic makes one field indivisible, but the pair is not updated as one operation. A reader can see the new count with the old total or the reverse. The invariant spans both fields, so it needs one mutex that protects both writes and reads. The happens-before edge comes from unlocking and locking the same mutex. Separate atomics only work when the fields are independent or when the reader can tolerate a snapshot that never existed.",
+          "checklist": [
+            "Atomic per field does not make the pair atomic.",
+            "Name the torn snapshot.",
+            "Use one mutex for the invariant.",
+            "Keep atomics only for independent fields."
+          ]
+        },
+        {
+          "id": "C10-3",
+          "title": "Publishing data with a flag",
+          "prompt": "A producer writes a payload and then sets ready to true. A consumer spins until ready and reads the payload. Explain the ordering requirement and give the smallest correct version.",
+          "code": "std::atomic<bool> ready{false};\nint payload = 0;\n\nvoid produce() {\n  payload = 42;\n  ready.store(true, std::memory_order_relaxed);\n}",
+          "starter": "",
+          "placeholder": "Ordering, relaxed failure, smallest fix",
+          "expectedOutput": "",
+          "explanation": "The writes to the payload must happen before the ready store is visible, and the ready load must happen before the payload read. Use a release store for ready and an acquire load in the consumer, or protect both with a mutex. With relaxed operations there is no ordering and the consumer can see ready before the payload writes. `seq_cst` also works but is stronger than this handoff needs. The acquire/release pair creates the happens-before edge.",
+          "checklist": [
+            "Name the payload publication and the flag.",
+            "Release on the store, acquire on the load.",
+            "Explain what relaxed loses.",
+            "Mention the mutex alternative and seq_cst as stronger."
+          ]
+        },
+        {
+          "id": "C10-4",
+          "title": "A lost wakeup",
+          "prompt": "A worker waits on a condition variable without a predicate, and the notifier may run before the wait starts. Explain the lost wakeup and the repair.",
+          "code": "std::mutex mutex;\nstd::condition_variable cv;\nbool done = false;\n\nvoid wait_for_done() {\n  std::unique_lock<std::mutex> lock(mutex);\n  cv.wait(lock);\n}",
+          "starter": "",
+          "placeholder": "Window, predicate loop, notify order",
+          "expectedOutput": "",
+          "explanation": "If notify runs before wait, the wakeup is gone and the worker sleeps forever. A condition variable must be used with a mutex and a predicate: the worker locks, checks the predicate in a loop, and waits while it is false. The notifier locks the same mutex, changes the predicate, unlocks, then notifies. The mutex makes the check and the wait one ordered step. `wait` can wake spuriously, so the loop is required even with correct notification.",
+          "checklist": [
+            "Name the missed notification window.",
+            "Use one mutex for the predicate and the wait.",
+            "Wait in a while loop, not an if.",
+            "Notify after changing the predicate, usually after unlocking."
+          ]
+        },
+        {
+          "id": "C10-5",
+          "title": "Counters on the same cache line",
+          "prompt": "Two threads update separate counters that happen to sit next to each other. The counters are atomic and correct, but throughput is poor. Explain why and give two fixes.",
+          "code": "",
+          "starter": "",
+          "placeholder": "Why correct atomics are slow here",
+          "expectedOutput": "",
+          "explanation": "The counters share a cache line, so each write invalidates the other core's copy. That is false sharing: the synchronization is fine, the memory layout is not. Pad each counter to its own cache line with `alignas(64)` or put a per-thread counter in a separate allocation. Per-thread counters also remove contention, but they need a final reduction. Measure before and after; a layout change should show the improvement.",
+          "checklist": [
+            "Distinguish false sharing from a data race.",
+            "Name cache-line invalidation.",
+            "Give alignment or per-thread counters.",
+            "Ask for a measurement, not a claim."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "C11",
+      "title": "Container choice",
+      "summary": "Choose a container from complexity, invalidation, and failure behavior.",
+      "answerKind": "explain",
+      "variants": [
+        {
+          "id": "C11",
+          "title": "A push-front workload",
+          "prompt": "A pipeline needs frequent push_front and pop_front, occasional iteration, and stable references across unrelated insertions. Choose between vector and deque and defend the choice.",
+          "code": "",
+          "starter": "",
+          "placeholder": "Complexity, invalidation, failure case",
+          "expectedOutput": "",
+          "explanation": "Vector's push_front and pop_front are O(n) because every element moves. Deque gives O(1) push and pop at both ends and keeps references to existing elements valid when inserting at the ends. Iteration is cache-friendly enough for a queue. If references must survive insertion in the middle, neither is enough; use a node-based container. If the workload is really a stack, vector is simpler and faster.",
+          "checklist": [
+            "Give the complexity at both ends.",
+            "State the invalidation rule for deque ends.",
+            "Name the case where neither fits.",
+            "Prefer the simpler vector when the workload is a stack."
+          ]
+        },
+        {
+          "id": "C11-2",
+          "title": "Ordered iteration or fast lookup",
+          "prompt": "One workload needs sorted iteration by key; another needs average constant-time lookup and does not care about order. Choose between map and unordered_map for each.",
+          "code": "",
+          "starter": "",
+          "placeholder": "One choice per workload, with costs",
+          "expectedOutput": "",
+          "explanation": "Use `std::map` for sorted iteration and stable ordering, with O(log n) lookup and insertion. Use `std::unordered_map` for average O(1) lookup when order does not matter. unordered_map has worst-case O(n) lookup under bad hashing, more memory overhead, and references survive rehash but iterators do not. Map nodes stay stable. Measure the hash quality and the actual key distribution before claiming the average case.",
+          "checklist": [
+            "Map for order, unordered_map for average lookup.",
+            "State the worst case for unordered_map.",
+            "Name rehash iterator invalidation.",
+            "Ask for the key distribution and a measurement."
+          ]
+        },
+        {
+          "id": "C11-3",
+          "title": "Stable iterators versus cache locality",
+          "prompt": "A long-lived index holds iterators to elements while other elements are inserted and erased. Compare vector and list for this workload.",
+          "code": "",
+          "starter": "",
+          "placeholder": "Invalidation, locality, final choice",
+          "expectedOutput": "",
+          "explanation": "Vector invalidates iterators on reallocation and shifts elements on insertion or erase in the middle. List keeps iterators valid across unrelated insertions and erases, and splice is O(1). The cost is a node allocation per element, poor locality, and linear traversal. If the index is mostly read and the mutation is at the ends, deque or a vector of stable handles may be better. Choose list only when iterator stability is the requirement, not by default.",
+          "checklist": [
+            "State vector invalidation on growth and middle mutation.",
+            "State list iterator stability and splice cost.",
+            "Name the locality cost of list.",
+            "Offer a third option when the workload is mostly reads."
+          ]
+        },
+        {
+          "id": "C11-4",
+          "title": "A sliding window",
+          "prompt": "A stream needs a window of the last N values with O(1) push at the back and O(1) pop from the front. Choose a container and name the failure case.",
+          "code": "",
+          "starter": "",
+          "placeholder": "Container, complexity, failure",
+          "expectedOutput": "",
+          "explanation": "A deque gives O(1) push_back and pop_front. A ring buffer over a vector gives the same bounds with one allocation and better locality. A plain vector with erase(begin()) is O(n) per pop. If the window must expose contiguous storage, the ring buffer needs a copy or a two-range view. The failure case is unbounded growth when the producer outruns the consumer; the window size must be enforced.",
+          "checklist": [
+            "Give O(1) at both ends.",
+            "Name the ring buffer as the low-allocation option.",
+            "State the cost of vector erase at the front.",
+            "Name the unbounded-growth failure."
+          ]
+        },
+        {
+          "id": "C11-5",
+          "title": "An index that outlives the insert",
+          "prompt": "A component keeps a reference to an element while other elements are inserted. Compare vector, map, and unordered_map for reference stability.",
+          "code": "",
+          "starter": "",
+          "placeholder": "Stability per container, then a choice",
+          "expectedOutput": "",
+          "explanation": "Vector references are invalidated by reallocation. Map references are stable across insertions and erases of other elements. unordered_map references are stable across rehash, but iterators are not, and erase invalidates only the erased element. If lookups dominate, unordered_map; if ordered traversal matters, map; if the index is small and rebuilt often, vector with indices instead of references is simplest. Never store a vector reference across a mutation.",
+          "checklist": [
+            "State vector invalidation.",
+            "State map reference stability.",
+            "State unordered_map rehash effects.",
+            "Offer indices or a rebuild as the simple option."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "C12",
+      "title": "Builds, linking, and the ODR",
+      "summary": "Diagnose build and link failures from the first error to the fix.",
+      "answerKind": "explain",
+      "variants": [
+        {
+          "id": "C12",
+          "title": "Missing include or missing definition",
+          "prompt": "Two failures look similar: a call to std::cout without <iostream>, and a declared function with no definition. Explain the first diagnostic each produces and the first command you would run.",
+          "code": "// a.cpp\n#include <iostream>  // remove this and the call below fails to compile\nvoid declared_but_missing();\nint main() {\n  std::cout << \"hi\\n\";\n  declared_but_missing();\n}",
+          "starter": "",
+          "placeholder": "Two diagnostics and two fixes",
+          "expectedOutput": "",
+          "explanation": "The missing include is a compile error: the compiler does not know the name, usually `error: 'cout' is not a member of 'std'` or an undeclared identifier. The missing definition compiles and fails at link: `undefined reference to func()`. Run the compiler on the single translation unit to see the compile error, and run the link step or inspect the full build log for the undefined reference. The fix is different: add the header, or add the definition to the build.",
+          "checklist": [
+            "Distinguish compile-time name lookup from link-time symbol resolution.",
+            "Quote the shape of each diagnostic.",
+            "Name the first command for each.",
+            "Give the different fixes."
+          ]
+        },
+        {
+          "id": "C12-2",
+          "title": "A function definition in a header",
+          "prompt": "A non-inline function is defined in a header included by two translation units. Explain the failure and two safe repairs.",
+          "code": "// util.h\nint twice(int value) {\n  return value * 2;\n}",
+          "starter": "",
+          "placeholder": "Why two TUs break and how to fix it",
+          "expectedOutput": "",
+          "explanation": "Each translation unit emits a definition of the same external symbol, so the linker reports a multiple definition. Mark the function `inline`, move the definition to one .cpp, or put it in an anonymous namespace if each translation unit needs its own copy. `inline` permits one definition across translation units and is the usual header fix. A static function also gives each unit its own copy, but it is not the same interface.",
+          "checklist": [
+            "Name the ODR violation and the linker message.",
+            "Give inline as the usual header fix.",
+            "Give move-to-one-.cpp as the alternative.",
+            "Explain the anonymous namespace tradeoff."
+          ]
+        },
+        {
+          "id": "C12-3",
+          "title": "A template defined in a .cpp",
+          "prompt": "A function template is declared in a header and defined in a .cpp. Callers compile but the link fails. Explain why and give the two standard repairs.",
+          "code": "",
+          "starter": "",
+          "placeholder": "Why the link fails and two repairs",
+          "expectedOutput": "",
+          "explanation": "The compiler must see the template definition to instantiate it for each call. With only the declaration visible, the caller emits a reference to a specialization that the .cpp never instantiated. Move the definition into the header, or keep it in the .cpp and add an explicit instantiation for the types callers use. Explicit instantiation fixes known types but still fails for a new type.",
+          "checklist": [
+            "Name the missing instantiation.",
+            "Explain why the declaration is not enough.",
+            "Give header definition as the general fix.",
+            "Give explicit instantiation and its limit."
+          ]
+        },
+        {
+          "id": "C12-4",
+          "title": "Static initialization order",
+          "prompt": "One global object's constructor reads another global object from a different translation unit. Explain the risk and the usual repair.",
+          "code": "// a.cpp\nObject global_a;\n\n// b.cpp\nObject global_b{global_a};",
+          "starter": "",
+          "placeholder": "Ordering risk and repair",
+          "expectedOutput": "",
+          "explanation": "The order of dynamic initialization across translation units is unspecified. If one global reads another before it is constructed, it reads an uninitialized object. Use a function-local static, which is initialized on first use in a thread-safe way in C++11 and later. Or make the dependency constant-initialized. A function-local static also gives a clear owner and avoids the cross-unit ordering problem.",
+          "checklist": [
+            "Name the unspecified cross-unit order.",
+            "Describe the read-before-construction failure.",
+            "Use a function-local static as the usual repair.",
+            "Mention constant initialization when it is possible."
+          ]
+        },
+        {
+          "id": "C12-5",
+          "title": "An ABI mismatch",
+          "prompt": "One translation unit is built with a debug standard library and another without it. The program links but crashes or fails at runtime. Explain the cause and the fix.",
+          "code": "",
+          "starter": "",
+          "placeholder": "Cause, why linking passes, fix",
+          "expectedOutput": "",
+          "explanation": "The two units disagree about the layout or behavior of standard library types, which is an ABI mismatch. Debug iterators and `_GLIBCXX_DEBUG` change container layouts, so passing a vector across the boundary corrupts it. The linker may not catch the mismatch. Rebuild every unit with the same compiler, standard library, and flags. If a third-party library was built with different flags, rebuild it too. Keep the build configuration in one place.",
+          "checklist": [
+            "Name the ABI mismatch, not a logic bug.",
+            "Explain why the linker can miss it.",
+            "Rebuild all units with consistent flags.",
+            "Include third-party libraries in the rebuild."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "P01",
+      "title": "FizzBuzz to N",
+      "summary": "Implement the replacement rules for every number from 1 to N.",
+      "answerKind": "code",
+      "variants": [
+        {
+          "id": "P01",
+          "title": "Classic FizzBuzz",
+          "prompt": "Read N and print the numbers 1 through N, one per line. Replace multiples of 3 with Fizz, multiples of 5 with Buzz, and multiples of both with FizzBuzz. Submit the complete program.",
+          "code": "#include <iostream>\n\nint main() {\n  int n = 0;\n  std::cin >> n;\n  // Implement the requested replacements for 1 through n.\n}",
+          "starter": "#include <iostream>\n\nint main() {\n  int n = 0;\n  std::cin >> n;\n  // Implement the requested replacements for 1 through n.\n}",
+          "placeholder": "Paste the complete C++ program",
+          "expectedOutput": "1\n2\nFizz\n4\nBuzz",
+          "explanation": "Test the most specific case first. A multiple of 15 is also a multiple of 3 and 5, so it must be checked before either single rule.\n\n```cpp\nif (value % 15 == 0) std::cout << \"FizzBuzz\\n\";\nelse if (value % 3 == 0) std::cout << \"Fizz\\n\";\nelse if (value % 5 == 0) std::cout << \"Buzz\\n\";\nelse std::cout << value << \"\\n\";\n```",
+          "checklist": [
+            "Check both rules before either single rule.",
+            "Print one line per number.",
+            "Keep the loop inclusive of N."
+          ],
+          "judgeProblem": "practice/exercises/P01"
+        },
+        {
+          "id": "P01-2",
+          "title": "A different rules table",
+          "prompt": "Read N and print 1 through N. Replace multiples of 2 with Alpha, multiples of 3 with Beta, and multiples of both with AlphaBeta. Submit the complete program.",
+          "code": "#include <iostream>\n\nint main() {\n  int n = 0;\n  std::cin >> n;\n  // Implement the requested replacements for 1 through n.\n}",
+          "starter": "#include <iostream>\n\nint main() {\n  int n = 0;\n  std::cin >> n;\n  // Implement the requested replacements for 1 through n.\n}",
+          "placeholder": "Paste the complete C++ program",
+          "expectedOutput": "1\nAlpha\nBeta\nAlpha\n5\nAlphaBeta",
+          "explanation": "The same shape works with a different rules table. The combined case is the least common multiple, 6, and it must be checked first.\n\n```cpp\nif (value % 6 == 0) std::cout << \"AlphaBeta\\n\";\nelse if (value % 2 == 0) std::cout << \"Alpha\\n\";\nelse if (value % 3 == 0) std::cout << \"Beta\\n\";\nelse std::cout << value << \"\\n\";\n```",
+          "checklist": [
+            "The combined case is the least common multiple.",
+            "The order of the single rules does not matter once the combined case is first.",
+            "Keep the output one line per number."
+          ],
+          "judgeProblem": "practice/exercises/P01-2"
+        },
+        {
+          "id": "P01-3",
+          "title": "Three rules concatenate",
+          "prompt": "Read N and print 1 through N. Replace multiples of 3 with Fizz, 5 with Buzz, and 7 with Bazz, concatenating every matching word. Submit the complete program.",
+          "code": "#include <iostream>\n\nint main() {\n  int n = 0;\n  std::cin >> n;\n  // Implement the requested replacements for 1 through n.\n}",
+          "starter": "#include <iostream>\n\nint main() {\n  int n = 0;\n  std::cin >> n;\n  // Implement the requested replacements for 1 through n.\n}",
+          "placeholder": "Paste the complete C++ program",
+          "expectedOutput": "1\n2\nFizz\n4\nBuzz\nFizz\nBazz",
+          "explanation": "Append each matching word independently, then fall back to the number only when no rule matched. This also handles combinations such as 15 and 21 without special cases.\n\n```cpp\nstd::string word;\nif (value % 3 == 0) word += \"Fizz\";\nif (value % 5 == 0) word += \"Buzz\";\nif (value % 7 == 0) word += \"Bazz\";\nif (word.empty()) word = std::to_string(value);\nstd::cout << word << \"\\n\";\n```",
+          "checklist": [
+            "Each rule is checked independently.",
+            "Concatenation order follows the rule order.",
+            "Use the number only when no rule matched."
+          ],
+          "judgeProblem": "practice/exercises/P01-3"
+        }
+      ]
+    },
+    {
+      "id": "P02",
+      "title": "Frequency counting",
+      "summary": "Count words or characters while keeping ownership and boundaries clear.",
+      "answerKind": "code",
+      "variants": [
+        {
+          "id": "P02",
+          "title": "Word frequency",
+          "prompt": "Read words until end of input. Print each distinct word and its count, sorted by word. Submit the complete program.",
+          "code": "#include <iostream>\n#include <string>\n\nint main() {\n  std::string word;\n  // Count the words and print the result.\n}",
+          "starter": "#include <iostream>\n#include <string>\n\nint main() {\n  std::string word;\n  // Count the words and print the result.\n}",
+          "placeholder": "Paste the complete C++ program",
+          "expectedOutput": "a 3\nb 2\nc 1",
+          "explanation": "`std::map` keeps the keys sorted and gives the counts a stable output order. The extraction operator already splits on whitespace.\n\n```cpp\nstd::map<std::string, int> counts;\nstd::string word;\nwhile (std::cin >> word) ++counts[word];\nfor (const auto& [word, count] : counts) {\n  std::cout << word << \" \" << count << \"\\n\";\n}\n```",
+          "checklist": [
+            "Map gives sorted output without a second sort.",
+            "Extraction splits on whitespace.",
+            "Print one word and count per line."
+          ],
+          "judgeProblem": "practice/exercises/P02"
+        },
+        {
+          "id": "P02-2",
+          "title": "Case-insensitive words",
+          "prompt": "Read text until end of input. Count letter sequences case-insensitively, treating every non-letter as a separator. Print the counts sorted by word. Submit the complete program.",
+          "code": "#include <iostream>\n#include <string>\n\nint main() {\n  std::string word;\n  // Count the words and print the result.\n}",
+          "starter": "#include <iostream>\n#include <string>\n\nint main() {\n  std::string word;\n  // Count the words and print the result.\n}",
+          "placeholder": "Paste the complete C++ program",
+          "expectedOutput": "hello 2\nworld 1",
+          "explanation": "Build one normalized word at a time. Letters extend it; any other character ends it. The same leftover flush after the loop catches the final word when the input does not end in punctuation.\n\n```cpp\nif (std::isalpha(static_cast<unsigned char>(ch))) {\n  word += static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));\n} else if (!word.empty()) {\n  ++counts[word];\n  word.clear();\n}\n```",
+          "checklist": [
+            "Normalize case before counting.",
+            "Treat every non-letter as a word boundary.",
+            "Flush the final word after the loop."
+          ],
+          "judgeProblem": "practice/exercises/P02-2"
+        },
+        {
+          "id": "P02-3",
+          "title": "Top K words",
+          "prompt": "Read K, then words until end of input. Print the K most frequent words with their counts. Break ties by word order. Submit the complete program.",
+          "code": "#include <iostream>\n#include <string>\n\nint main() {\n  std::string word;\n  // Count the words and print the result.\n}",
+          "starter": "#include <iostream>\n#include <string>\n\nint main() {\n  std::string word;\n  // Count the words and print the result.\n}",
+          "placeholder": "Paste the complete C++ program",
+          "expectedOutput": "a 3\nb 2",
+          "explanation": "Count first, then rank. The comparator puts larger counts first and uses the word as the tie-break, so the output is deterministic.\n\n```cpp\nstd::sort(ranked.begin(), ranked.end(), [](const auto& left, const auto& right) {\n  if (left.second != right.second) return left.second > right.second;\n  return left.first < right.first;\n});\n```",
+          "checklist": [
+            "Read K before the words.",
+            "Sort by count descending, then word ascending.",
+            "Clamp K to the number of distinct words."
+          ],
+          "judgeProblem": "practice/exercises/P02-3"
+        },
+        {
+          "id": "P02-4",
+          "title": "Lines, words, and characters",
+          "prompt": "Read text until end of input. Print the number of lines, words, and characters, in that order. A line ends at a newline. Words are whitespace-separated runs. Submit the complete program.",
+          "code": "#include <iostream>\n#include <string>\n\nint main() {\n  std::string word;\n  // Count the words and print the result.\n}",
+          "starter": "#include <iostream>\n#include <string>\n\nint main() {\n  std::string word;\n  // Count the words and print the result.\n}",
+          "placeholder": "Paste the complete C++ program",
+          "expectedOutput": "2 4 24",
+          "explanation": "Track whether the previous character was inside a word. A transition from whitespace to non-whitespace starts one word, so runs count once. Characters include the newlines.\n\n```cpp\nif (ch == '\\n') ++lines;\nif (std::isspace(static_cast<unsigned char>(ch))) {\n  in_word = false;\n} else if (!in_word) {\n  in_word = true;\n  ++words;\n}\n```",
+          "checklist": [
+            "Count every character, including newlines.",
+            "Start a word on the whitespace-to-text transition.",
+            "Print lines, words, characters in that order."
+          ],
+          "judgeProblem": "practice/exercises/P02-4"
+        }
+      ]
+    },
+    {
+      "id": "P03",
+      "title": "Bounded queue",
+      "summary": "Implement a fixed-capacity queue and make its full, closed, and wrap behavior explicit.",
+      "answerKind": "code",
+      "variants": [
+        {
+          "id": "P03",
+          "title": "A ring buffer",
+          "prompt": "Implement BoundedQueue with a fixed capacity. push returns false when full, pop returns false when empty. The main harness is fixed. Submit the complete program.",
+          "code": "#include <iostream>\n#include <vector>\n\nclass BoundedQueue {\n public:\n  explicit BoundedQueue(int capacity) : capacity_(capacity) {}\n  bool push(int value) {\n    (void)value;\n    return false;\n  }\n  bool pop(int& value) {\n    (void)value;\n    return false;\n  }\n  int size() const { return 0; }\n private:\n  int capacity_;\n};\n\nint main() {\n  BoundedQueue queue(3);\n  queue.push(1);\n  queue.push(2);\n  queue.push(3);\n  std::cout << queue.push(4) << \" \" << queue.size() << \"\\n\";\n  int value = 0;\n  while (queue.pop(value)) std::cout << value << \" \";\n  std::cout << \"\\n\";\n}",
+          "starter": "#include <iostream>\n#include <vector>\n\nclass BoundedQueue {\n public:\n  explicit BoundedQueue(int capacity) : capacity_(capacity) {}\n  bool push(int value) {\n    (void)value;\n    return false;\n  }\n  bool pop(int& value) {\n    (void)value;\n    return false;\n  }\n  int size() const { return 0; }\n private:\n  int capacity_;\n};\n\nint main() {\n  BoundedQueue queue(3);\n  queue.push(1);\n  queue.push(2);\n  queue.push(3);\n  std::cout << queue.push(4) << \" \" << queue.size() << \"\\n\";\n  int value = 0;\n  while (queue.pop(value)) std::cout << value << \" \";\n  std::cout << \"\\n\";\n}",
+          "placeholder": "Paste the complete C++ program",
+          "expectedOutput": "0 3\n1 2 3 ",
+          "explanation": "Keep a head, a tail, and a size. The tail advances modulo the capacity on push, the head advances on pop, and the size decides full and empty. The fourth push fails because the size already equals the capacity.\n\n```cpp\nbool push(int value) {\n  if (size_ == capacity_) return false;\n  data_[tail_] = value;\n  tail_ = (tail_ + 1) % capacity_;\n  ++size_;\n  return true;\n}\n```",
+          "checklist": [
+            "Use one size counter rather than a full flag.",
+            "Advance indices modulo the capacity.",
+            "Check full and empty before touching the storage."
+          ],
+          "judgeProblem": "practice/exercises/P03"
+        },
+        {
+          "id": "P03-2",
+          "title": "Drop the oldest on overflow",
+          "prompt": "Implement a bounded queue whose push always succeeds. When full, evict the oldest value and count the drop. The main harness is fixed. Submit the complete program.",
+          "code": "#include <iostream>\n#include <vector>\n\nclass BoundedQueue {\n public:\n  explicit BoundedQueue(int capacity) : capacity_(capacity) {}\n  bool push(int value) {\n    (void)value;\n    return false;\n  }\n  bool pop(int& value) {\n    (void)value;\n    return false;\n  }\n  int dropped() const { return 0; }\n private:\n  int capacity_;\n};\n\nint main() {\n  BoundedQueue queue(3);\n  queue.push(1);\n  queue.push(2);\n  queue.push(3);\n  queue.push(4);\n  std::cout << queue.dropped() << \"\\n\";\n  int value = 0;\n  while (queue.pop(value)) std::cout << value << \" \";\n  std::cout << \"\\n\";\n}",
+          "starter": "#include <iostream>\n#include <vector>\n\nclass BoundedQueue {\n public:\n  explicit BoundedQueue(int capacity) : capacity_(capacity) {}\n  bool push(int value) {\n    (void)value;\n    return false;\n  }\n  bool pop(int& value) {\n    (void)value;\n    return false;\n  }\n  int dropped() const { return 0; }\n private:\n  int capacity_;\n};\n\nint main() {\n  BoundedQueue queue(3);\n  queue.push(1);\n  queue.push(2);\n  queue.push(3);\n  queue.push(4);\n  std::cout << queue.dropped() << \"\\n\";\n  int value = 0;\n  while (queue.pop(value)) std::cout << value << \" \";\n  std::cout << \"\\n\";\n}",
+          "placeholder": "Paste the complete C++ program",
+          "expectedOutput": "1\n2 3 4 ",
+          "explanation": "An overflowing push evicts through the same `pop` path the reader uses, then writes the new value. That keeps the head, tail, and size consistent and makes the drop count explicit.\n\n```cpp\nif (size_ == capacity_) {\n  int discarded = 0;\n  pop(discarded);\n  ++dropped_;\n}\n```",
+          "checklist": [
+            "Evict through the normal pop path.",
+            "Count every dropped value.",
+            "Keep the head, tail, and size consistent."
+          ],
+          "judgeProblem": "practice/exercises/P03-2"
+        },
+        {
+          "id": "P03-3",
+          "title": "Close and drain",
+          "prompt": "Implement a bounded queue with close(). After close, push returns false. pop drains the remaining values, then returns false. The main harness is fixed. Submit the complete program.",
+          "code": "#include <iostream>\n#include <vector>\n\nclass BoundedQueue {\n public:\n  explicit BoundedQueue(int capacity) : capacity_(capacity) {}\n  bool push(int value) {\n    (void)value;\n    return false;\n  }\n  bool pop(int& value) {\n    (void)value;\n    return false;\n  }\n  void close() {}\n private:\n  int capacity_;\n};\n\nint main() {\n  BoundedQueue queue(3);\n  queue.push(1);\n  queue.push(2);\n  queue.close();\n  std::cout << queue.push(3) << \"\\n\";\n  int value = 0;\n  while (queue.pop(value)) std::cout << value << \" \";\n  std::cout << \"\\n\";\n  std::cout << queue.pop(value) << \"\\n\";\n}",
+          "starter": "#include <iostream>\n#include <vector>\n\nclass BoundedQueue {\n public:\n  explicit BoundedQueue(int capacity) : capacity_(capacity) {}\n  bool push(int value) {\n    (void)value;\n    return false;\n  }\n  bool pop(int& value) {\n    (void)value;\n    return false;\n  }\n  void close() {}\n private:\n  int capacity_;\n};\n\nint main() {\n  BoundedQueue queue(3);\n  queue.push(1);\n  queue.push(2);\n  queue.close();\n  std::cout << queue.push(3) << \"\\n\";\n  int value = 0;\n  while (queue.pop(value)) std::cout << value << \" \";\n  std::cout << \"\\n\";\n  std::cout << queue.pop(value) << \"\\n\";\n}",
+          "placeholder": "Paste the complete C++ program",
+          "expectedOutput": "0\n1 2 \n0",
+          "explanation": "A closed flag stops new pushes but does not discard what is already queued. `pop` keeps draining until the size is zero, then returns false. The caller can distinguish a closed-and-empty queue from a push that was refused.\n\n```cpp\nbool push(int value) {\n  if (closed_ || size_ == capacity_) return false;\n  ...\n}\nvoid close() { closed_ = true; }\n```",
+          "checklist": [
+            "Close stops new pushes only.",
+            "Pop drains existing values after close.",
+            "An empty pop still returns false."
+          ],
+          "judgeProblem": "practice/exercises/P03-3"
+        },
+        {
+          "id": "P03-4",
+          "title": "Front, back, and wrap",
+          "prompt": "Implement a bounded queue with front() and back() for a non-empty queue. The indices must wrap correctly. The main harness is fixed. Submit the complete program.",
+          "code": "#include <iostream>\n#include <vector>\n\nclass BoundedQueue {\n public:\n  explicit BoundedQueue(int capacity) : capacity_(capacity) {}\n  bool push(int value) {\n    (void)value;\n    return false;\n  }\n  bool pop(int& value) {\n    (void)value;\n    return false;\n  }\n  int front() const { return 0; }\n  int back() const { return 0; }\n  int size() const { return 0; }\n private:\n  int capacity_;\n};\n\nint main() {\n  BoundedQueue queue(3);\n  queue.push(1);\n  queue.push(2);\n  queue.push(3);\n  int value = 0;\n  queue.pop(value);\n  queue.push(4);\n  std::cout << queue.front() << \" \" << queue.back() << \" \" << queue.size() << \"\\n\";\n  while (queue.pop(value)) std::cout << value << \" \";\n  std::cout << \"\\n\";\n}",
+          "starter": "#include <iostream>\n#include <vector>\n\nclass BoundedQueue {\n public:\n  explicit BoundedQueue(int capacity) : capacity_(capacity) {}\n  bool push(int value) {\n    (void)value;\n    return false;\n  }\n  bool pop(int& value) {\n    (void)value;\n    return false;\n  }\n  int front() const { return 0; }\n  int back() const { return 0; }\n  int size() const { return 0; }\n private:\n  int capacity_;\n};\n\nint main() {\n  BoundedQueue queue(3);\n  queue.push(1);\n  queue.push(2);\n  queue.push(3);\n  int value = 0;\n  queue.pop(value);\n  queue.push(4);\n  std::cout << queue.front() << \" \" << queue.back() << \" \" << queue.size() << \"\\n\";\n  while (queue.pop(value)) std::cout << value << \" \";\n  std::cout << \"\\n\";\n}",
+          "placeholder": "Paste the complete C++ program",
+          "expectedOutput": "2 4 3\n2 3 4 ",
+          "explanation": "After the pop and push, the live values are 2, 3, 4. The head is at 2 and the tail has wrapped to the slot after 4. `back` is the slot before the tail, with the capacity added before the modulo.\n\n```cpp\nint front() const { return data_[head_]; }\nint back() const { return data_[(tail_ + capacity_ - 1) % capacity_]; }\n```",
+          "checklist": [
+            "front is the head slot.",
+            "back is the slot before the tail, with wrap.",
+            "The main harness guarantees a non-empty queue."
+          ],
+          "judgeProblem": "practice/exercises/P03-4"
+        }
+      ]
+    },
+    {
+      "id": "P04",
+      "title": "Line-oriented parsing",
+      "summary": "Parse lines when reads split messages and input can be malformed.",
+      "answerKind": "code",
+      "variants": [
+        {
+          "id": "P04",
+          "title": "Strip carriage returns",
+          "prompt": "Read lines until end of input. Remove one trailing carriage return from each line, then print its length, a colon, and the line. Submit the complete program.",
+          "code": "#include <iostream>\n#include <string>\n\nint main() {\n  std::string line;\n  while (std::getline(std::cin, line)) {\n    std::cout << line.size() << \":\" << line << \"\\n\";\n  }\n}",
+          "starter": "#include <iostream>\n#include <string>\n\nint main() {\n  std::string line;\n  while (std::getline(std::cin, line)) {\n    std::cout << line.size() << \":\" << line << \"\\n\";\n  }\n}",
+          "placeholder": "Paste the complete C++ program",
+          "expectedOutput": "5:alpha\n4:beta",
+          "explanation": "`getline` removes the delimiter, which is `\\n` on a text stream, but it leaves the `\\r` from CRLF input. Strip one trailing carriage return before measuring the line.\n\n```cpp\nif (!line.empty() && line.back() == '\\r') line.pop_back();\nstd::cout << line.size() << \":\" << line << \"\\n\";\n```",
+          "checklist": [
+            "getline removes the newline, not the carriage return.",
+            "Strip only one trailing carriage return.",
+            "Measure the line after stripping."
+          ],
+          "judgeProblem": "practice/exercises/P04"
+        },
+        {
+          "id": "P04-2",
+          "title": "Feed a line buffer in chunks",
+          "prompt": "Implement LineBuffer::feed so chunks can split a line. Return every complete line, and flush the unfinished remainder. The main harness is fixed. Submit the complete program.",
+          "code": "#include <iostream>\n#include <string>\n#include <vector>\n\nclass LineBuffer {\n public:\n  std::vector<std::string> feed(const std::string& chunk) {\n    (void)chunk;\n    return {};\n  }\n  std::string flush() { return {}; }\n};\n\nint main() {\n  LineBuffer buffer;\n  for (const char* chunk : {\"hel\", \"lo\\nwor\", \"ld\\n\", \"tail\"}) {\n    for (const auto& line : buffer.feed(chunk)) std::cout << \"line \" << line << \"\\n\";\n  }\n  std::cout << \"tail \" << buffer.flush() << \"\\n\";\n}",
+          "starter": "#include <iostream>\n#include <string>\n#include <vector>\n\nclass LineBuffer {\n public:\n  std::vector<std::string> feed(const std::string& chunk) {\n    (void)chunk;\n    return {};\n  }\n  std::string flush() { return {}; }\n};\n\nint main() {\n  LineBuffer buffer;\n  for (const char* chunk : {\"hel\", \"lo\\nwor\", \"ld\\n\", \"tail\"}) {\n    for (const auto& line : buffer.feed(chunk)) std::cout << \"line \" << line << \"\\n\";\n  }\n  std::cout << \"tail \" << buffer.flush() << \"\\n\";\n}",
+          "placeholder": "Paste the complete C++ program",
+          "expectedOutput": "line hello\nline world\ntail tail",
+          "explanation": "Append each chunk to a buffer, then extract every complete line from the front. The unfinished tail stays in the buffer for the next chunk. `flush` returns it without inventing a newline.\n\n```cpp\nbuffer_ += chunk;\nwhile ((position = buffer_.find('\\n')) != std::string::npos) {\n  lines.push_back(buffer_.substr(0, position));\n  buffer_.erase(0, position + 1);\n}\n```",
+          "checklist": [
+            "Append first, then extract complete lines.",
+            "Keep the unfinished tail between feeds.",
+            "Flush returns the remainder without a newline."
+          ],
+          "judgeProblem": "practice/exercises/P04-2"
+        },
+        {
+          "id": "P04-3",
+          "title": "Validate key=value lines",
+          "prompt": "Read lines until end of input. A valid line has a non-empty key, one equals sign, and a non-empty value. Print ok key value or bad line. Submit the complete program.",
+          "code": "#include <iostream>\n#include <string>\n\nint main() {\n  std::string line;\n  while (std::getline(std::cin, line)) {\n    // Validate the line.\n  }\n}",
+          "starter": "#include <iostream>\n#include <string>\n\nint main() {\n  std::string line;\n  while (std::getline(std::cin, line)) {\n    // Validate the line.\n  }\n}",
+          "placeholder": "Paste the complete C++ program",
+          "expectedOutput": "ok name dojo\nbad missing\nbad =empty\nbad key=\nok a b=c",
+          "explanation": "Find the first equals sign and check both sides. The value may contain more equals signs; the key may not be empty. A missing equals, an empty key, or an empty value is malformed.\n\n```cpp\nconst std::size_t equals = line.find('=');\nif (equals == std::string::npos || equals == 0 || equals + 1 == line.size()) {\n  std::cout << \"bad \" << line << \"\\n\";\n} else {\n  std::cout << \"ok \" << line.substr(0, equals) << \" \" << line.substr(equals + 1) << \"\\n\";\n}\n```",
+          "checklist": [
+            "Split at the first equals sign.",
+            "Reject an empty key or value.",
+            "Keep additional equals signs in the value."
+          ],
+          "judgeProblem": "practice/exercises/P04-3"
+        },
+        {
+          "id": "P04-4",
+          "title": "Cap the line length",
+          "prompt": "Implement LineBuffer with a maximum line length of 8. A longer complete line is reported as too long and skipped. The main harness is fixed. Submit the complete program.",
+          "code": "#include <iostream>\n#include <string>\n#include <vector>\n\nclass LineBuffer {\n public:\n  std::vector<std::string> feed(const std::string& chunk) {\n    (void)chunk;\n    return {};\n  }\n  std::string flush() { return {}; }\n};\n\nint main() {\n  LineBuffer buffer;\n  for (const char* chunk : {\"short\\nlonger\", \" than eight\\n\", \"ok\\n\", \"tail\"}) {\n    for (const auto& line : buffer.feed(chunk)) std::cout << line << \"\\n\";\n  }\n  std::cout << \"tail \" << buffer.flush() << \"\\n\";\n}",
+          "starter": "#include <iostream>\n#include <string>\n#include <vector>\n\nclass LineBuffer {\n public:\n  std::vector<std::string> feed(const std::string& chunk) {\n    (void)chunk;\n    return {};\n  }\n  std::string flush() { return {}; }\n};\n\nint main() {\n  LineBuffer buffer;\n  for (const char* chunk : {\"short\\nlonger\", \" than eight\\n\", \"ok\\n\", \"tail\"}) {\n    for (const auto& line : buffer.feed(chunk)) std::cout << line << \"\\n\";\n  }\n  std::cout << \"tail \" << buffer.flush() << \"\\n\";\n}",
+          "placeholder": "Paste the complete C++ program",
+          "expectedOutput": "line short\ntoo long\nline ok\ntail tail",
+          "explanation": "Extract a complete line first, then apply the cap. The cap belongs to a whole line, not to a chunk, so a long line split across chunks is still rejected once its newline arrives.\n\n```cpp\nconst std::string line = buffer_.substr(0, position);\nbuffer_.erase(0, position + 1);\nif (line.size() > 8) lines.push_back(\"too long\");\nelse lines.push_back(\"line \" + line);\n```",
+          "checklist": [
+            "Apply the cap to the complete line.",
+            "Skip an overlong line rather than truncating it.",
+            "Keep the unfinished tail for the next feed."
+          ],
+          "judgeProblem": "practice/exercises/P04-4"
+        }
+      ]
+    },
+    {
+      "id": "P05",
+      "title": "LRU cache",
+      "summary": "Implement eviction, lookup, update, and recency on a fixed-capacity cache.",
+      "answerKind": "code",
+      "variants": [
+        {
+          "id": "P05",
+          "title": "Get and put",
+          "prompt": "Implement an LRU cache with get and put. get returns -1 for a miss. The main harness is fixed. Submit the complete program.",
+          "code": "#include <iostream>\n\nclass LRU {\n public:\n  explicit LRU(int capacity) : capacity_(capacity) {}\n  int get(int key) {\n    (void)key;\n    return -1;\n  }\n  void put(int key, int value) {\n    (void)key;\n    (void)value;\n  }\n private:\n  int capacity_;\n};\n\nint main() {\n  LRU cache(2);\n  cache.put(1, 1);\n  cache.put(2, 2);\n  std::cout << cache.get(1) << \"\\n\";\n  cache.put(3, 3);\n  std::cout << cache.get(2) << \"\\n\";\n  std::cout << cache.get(3) << \"\\n\";\n}",
+          "starter": "#include <iostream>\n\nclass LRU {\n public:\n  explicit LRU(int capacity) : capacity_(capacity) {}\n  int get(int key) {\n    (void)key;\n    return -1;\n  }\n  void put(int key, int value) {\n    (void)key;\n    (void)value;\n  }\n private:\n  int capacity_;\n};\n\nint main() {\n  LRU cache(2);\n  cache.put(1, 1);\n  cache.put(2, 2);\n  std::cout << cache.get(1) << \"\\n\";\n  cache.put(3, 3);\n  std::cout << cache.get(2) << \"\\n\";\n  std::cout << cache.get(3) << \"\\n\";\n}",
+          "placeholder": "Paste the complete C++ program",
+          "expectedOutput": "1\n-1\n3",
+          "explanation": "A list holds the entries in recency order, newest at the front. The map points at the list node for each key, so lookup and move-to-front are constant time. A get moves the hit to the front; a put evicts the back when the cache is full.\n\n```cpp\nint get(int key) {\n  auto found = index_.find(key);\n  if (found == index_.end()) return -1;\n  items_.splice(items_.begin(), items_, found->second);\n  return found->second->second;\n}\n```",
+          "checklist": [
+            "Use a list for recency and a map for lookup.",
+            "get moves a hit to the front.",
+            "put evicts the back when full."
+          ],
+          "judgeProblem": "practice/exercises/P05"
+        },
+        {
+          "id": "P05-2",
+          "title": "An update refreshes recency",
+          "prompt": "Implement an LRU cache where put on an existing key updates the value and makes that key most recent. The main harness is fixed. Submit the complete program.",
+          "code": "#include <iostream>\n\nclass LRU {\n public:\n  explicit LRU(int capacity) : capacity_(capacity) {}\n  int get(int key) {\n    (void)key;\n    return -1;\n  }\n  void put(int key, int value) {\n    (void)key;\n    (void)value;\n  }\n private:\n  int capacity_;\n};\n\nint main() {\n  LRU cache(2);\n  cache.put(1, 10);\n  cache.put(2, 20);\n  std::cout << cache.get(1) << \"\\n\";\n  cache.put(1, 11);\n  cache.put(3, 30);\n  std::cout << cache.get(2) << \"\\n\";\n  std::cout << cache.get(1) << \"\\n\";\n  std::cout << cache.get(3) << \"\\n\";\n}",
+          "starter": "#include <iostream>\n\nclass LRU {\n public:\n  explicit LRU(int capacity) : capacity_(capacity) {}\n  int get(int key) {\n    (void)key;\n    return -1;\n  }\n  void put(int key, int value) {\n    (void)key;\n    (void)value;\n  }\n private:\n  int capacity_;\n};\n\nint main() {\n  LRU cache(2);\n  cache.put(1, 10);\n  cache.put(2, 20);\n  std::cout << cache.get(1) << \"\\n\";\n  cache.put(1, 11);\n  cache.put(3, 30);\n  std::cout << cache.get(2) << \"\\n\";\n  std::cout << cache.get(1) << \"\\n\";\n  std::cout << cache.get(3) << \"\\n\";\n}",
+          "placeholder": "Paste the complete C++ program",
+          "expectedOutput": "10\n-1\n11\n30",
+          "explanation": "An update is not just a value write. The key must move to the front, or the cache will evict the wrong entry next. The update path in `put` does both.\n\n```cpp\nif (found != index_.end()) {\n  found->second->second = value;\n  items_.splice(items_.begin(), items_, found->second);\n  return;\n}\n```",
+          "checklist": [
+            "An update refreshes recency.",
+            "The main harness updates key 1 before inserting key 3.",
+            "Eviction removes the least recent key, here 2."
+          ],
+          "judgeProblem": "practice/exercises/P05-2"
+        },
+        {
+          "id": "P05-3",
+          "title": "Erase a key",
+          "prompt": "Implement an LRU cache with erase(key). Erasing an absent key is harmless. The main harness is fixed. Submit the complete program.",
+          "code": "#include <iostream>\n\nclass LRU {\n public:\n  explicit LRU(int capacity) : capacity_(capacity) {}\n  int get(int key) {\n    (void)key;\n    return -1;\n  }\n  void put(int key, int value) {\n    (void)key;\n    (void)value;\n  }\n  void erase(int key) {\n    (void)key;\n  }\n private:\n  int capacity_;\n};\n\nint main() {\n  LRU cache(2);\n  cache.put(1, 1);\n  cache.put(2, 2);\n  cache.erase(1);\n  cache.put(3, 3);\n  std::cout << cache.get(2) << \"\\n\";\n  std::cout << cache.get(1) << \"\\n\";\n  std::cout << cache.get(3) << \"\\n\";\n}",
+          "starter": "#include <iostream>\n\nclass LRU {\n public:\n  explicit LRU(int capacity) : capacity_(capacity) {}\n  int get(int key) {\n    (void)key;\n    return -1;\n  }\n  void put(int key, int value) {\n    (void)key;\n    (void)value;\n  }\n  void erase(int key) {\n    (void)key;\n  }\n private:\n  int capacity_;\n};\n\nint main() {\n  LRU cache(2);\n  cache.put(1, 1);\n  cache.put(2, 2);\n  cache.erase(1);\n  cache.put(3, 3);\n  std::cout << cache.get(2) << \"\\n\";\n  std::cout << cache.get(1) << \"\\n\";\n  std::cout << cache.get(3) << \"\\n\";\n}",
+          "placeholder": "Paste the complete C++ program",
+          "expectedOutput": "2\n-1\n3",
+          "explanation": "Erase must remove the list node and the map entry in the same operation. Doing only one leaves a stale iterator or a leaked node. The absent-key check makes the operation harmless when the key is not present.\n\n```cpp\nvoid erase(int key) {\n  auto found = index_.find(key);\n  if (found == index_.end()) return;\n  items_.erase(found->second);\n  index_.erase(found);\n}\n```",
+          "checklist": [
+            "Remove the list node and the map entry together.",
+            "An absent key is harmless.",
+            "The erased key must not be evicted twice."
+          ],
+          "judgeProblem": "practice/exercises/P05-3"
+        },
+        {
+          "id": "P05-4",
+          "title": "Peek does not refresh recency",
+          "prompt": "Implement an LRU cache with peek(key). peek returns the value or -1 and does not change recency. The main harness is fixed. Submit the complete program.",
+          "code": "#include <iostream>\n\nclass LRU {\n public:\n  explicit LRU(int capacity) : capacity_(capacity) {}\n  int get(int key) {\n    (void)key;\n    return -1;\n  }\n  void put(int key, int value) {\n    (void)key;\n    (void)value;\n  }\n  int peek(int key) const {\n    (void)key;\n    return -1;\n  }\n private:\n  int capacity_;\n};\n\nint main() {\n  LRU cache(2);\n  cache.put(1, 1);\n  cache.put(2, 2);\n  std::cout << cache.peek(1) << \"\\n\";\n  cache.put(3, 3);\n  std::cout << cache.get(1) << \"\\n\";\n  std::cout << cache.get(2) << \"\\n\";\n  std::cout << cache.get(3) << \"\\n\";\n}",
+          "starter": "#include <iostream>\n\nclass LRU {\n public:\n  explicit LRU(int capacity) : capacity_(capacity) {}\n  int get(int key) {\n    (void)key;\n    return -1;\n  }\n  void put(int key, int value) {\n    (void)key;\n    (void)value;\n  }\n  int peek(int key) const {\n    (void)key;\n    return -1;\n  }\n private:\n  int capacity_;\n};\n\nint main() {\n  LRU cache(2);\n  cache.put(1, 1);\n  cache.put(2, 2);\n  std::cout << cache.peek(1) << \"\\n\";\n  cache.put(3, 3);\n  std::cout << cache.get(1) << \"\\n\";\n  std::cout << cache.get(2) << \"\\n\";\n  std::cout << cache.get(3) << \"\\n\";\n}",
+          "placeholder": "Paste the complete C++ program",
+          "expectedOutput": "1\n-1\n2\n3",
+          "explanation": "`peek` reads without moving the node. `get` moves it. That difference is the whole variant: after `peek(1)`, key 1 is still the least recent, so inserting 3 evicts it.\n\n```cpp\nint peek(int key) const {\n  auto found = index_.find(key);\n  return found == index_.end() ? -1 : found->second->second;\n}\n```",
+          "checklist": [
+            "peek does not change recency.",
+            "get still moves a hit to the front.",
+            "The eviction after peek removes the peeked key."
+          ],
+          "judgeProblem": "practice/exercises/P05-4"
+        }
+      ]
+    },
+    {
+      "id": "P06",
+      "title": "Event-loop boundary",
+      "summary": "Explain readiness, draining, backpressure, and shutdown for a small event loop.",
+      "answerKind": "explain",
+      "variants": [
+        {
+          "id": "P06",
+          "title": "Readiness is not a complete message",
+          "prompt": "A socket becomes readable. A handler calls recv once and parses the bytes as a complete message. Explain why that fails and give the shape of the correct loop.",
+          "code": "ssize_t n = recv(fd, buffer, sizeof buffer, 0);\n\n// n can be a partial header, a partial payload, or several messages.",
+          "starter": "",
+          "placeholder": "Failure, loop shape, and boundary",
+          "expectedOutput": "",
+          "explanation": "Readiness means at least one byte can be read without blocking. It says nothing about the message boundary. `recv` can return a partial header, a partial payload, or several messages at once. Keep a bounded buffer, append every positive result, parse only complete frames, and preserve the remainder for the next readiness event. A zero result is EOF and may be a truncated frame; `EAGAIN` means stop for now and resume later.",
+          "checklist": [
+            "Readiness does not imply a complete message.",
+            "Append and parse only complete frames.",
+            "Keep the remainder across events.",
+            "Distinguish EOF from EAGAIN."
+          ]
+        },
+        {
+          "id": "P06-2",
+          "title": "Drain until EAGAIN",
+          "prompt": "An edge-triggered loop reads once per readiness event. Under load it stalls while the socket stays readable. Explain the missed-drain failure and the repair.",
+          "code": "",
+          "starter": "",
+          "placeholder": "Missed-drain cause and repair",
+          "expectedOutput": "",
+          "explanation": "Edge-triggered readiness reports a transition. If the handler reads once and leaves data in the socket, no new edge arrives for the remaining data, so the connection stalls. The handler must read in a loop until `recv` returns `EAGAIN`, processing each chunk. Bound the work per event if fairness matters, but do not stop while the socket is still readable and the loop can make progress.",
+          "checklist": [
+            "Edge-triggered means transition, not level.",
+            "Read until EAGAIN or EOF.",
+            "Bound work only with a fair rearm strategy.",
+            "A missed drain stalls the connection."
+          ]
+        },
+        {
+          "id": "P06-3",
+          "title": "Backpressure at the queue boundary",
+          "prompt": "An event loop reads from a socket and pushes work into an unbounded queue. The consumer is slower than the producer. Explain the failure and the smallest backpressure policy you would add.",
+          "code": "",
+          "starter": "",
+          "placeholder": "Failure, high-water mark, resume rule",
+          "expectedOutput": "",
+          "explanation": "An unbounded queue turns a slow consumer into unbounded memory growth. Measure the queue depth and set a high-water mark. When the mark is reached, stop reading from the socket, which lets TCP flow control push back on the producer. Resume when the queue drains below a low-water mark. If dropping is acceptable, define which work is dropped and make the drop observable. Never hide the overload behind a larger queue.",
+          "checklist": [
+            "Unbounded queues hide overload until memory fails.",
+            "Stop reading at the high-water mark.",
+            "Resume at a low-water mark.",
+            "Make any drop policy explicit and observable."
+          ]
+        },
+        {
+          "id": "P06-4",
+          "title": "Shutdown without losing work",
+          "prompt": "The loop is asked to stop while connections are open and the queue still has work. Describe the shutdown order and the state you must stop accepting.",
+          "code": "",
+          "starter": "",
+          "placeholder": "Order, cancellation policy, failure modes",
+          "expectedOutput": "",
+          "explanation": "Stop accepting new connections first. Stop reading new work, then let the queue drain or cancel it by an explicit policy. Close or half-close connections after their pending writes finish. Join the worker threads and reap timers. If cancellation is allowed, name what happens to active and queued work. The failure modes are a producer that keeps adding while shutdown runs, a worker waiting on a queue that never closes, and a close that discards a buffered reply.",
+          "checklist": [
+            "Stop accepting before draining.",
+            "State the policy for queued and active work.",
+            "Close after pending writes finish.",
+            "Join workers and stop timers."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "L01",
+      "title": "File descriptors",
+      "summary": "Trace descriptor ownership and the result of every read, write, and close.",
+      "answerKind": "explain",
+      "variants": [
+        {
+          "id": "L01",
+          "title": "Two descriptors, one offset",
+          "prompt": "A process calls dup(fd) and then reads through the duplicate. Explain what is shared and what is separate compared with a second open() of the same file.",
+          "code": "int duplicate = dup(fd);\nread(duplicate, buffer, size);\n// The offset seen by fd has advanced too.",
+          "starter": "",
+          "placeholder": "Shared state, separate state, and close behavior",
+          "expectedOutput": "",
+          "explanation": "dup produces a second descriptor for the same open file description. The file offset, status flags, and access mode are shared, so a read through one descriptor advances the position seen by the other. A separate open creates a new open file description with its own offset. The descriptor numbers are independent; closing one does not close the other. The open file description is released when the last descriptor referring to it closes.",
+          "checklist": [
+            "Name the shared object: the open file description.",
+            "Distinguish the descriptor number from the open file description.",
+            "A second open gets a separate offset.",
+            "The last close releases the description."
+          ]
+        },
+        {
+          "id": "L01-2",
+          "title": "Closing one copy",
+          "prompt": "A server duplicates a descriptor for a worker and then closes the original in the parent. Does the worker still have a usable descriptor? Explain the reference counting.",
+          "code": "",
+          "starter": "",
+          "placeholder": "Reference count, usable worker, last close",
+          "expectedOutput": "",
+          "explanation": "Each descriptor is a reference to the open file description. Closing the parent's descriptor drops one reference, but the worker's duplicate keeps the description alive and usable. The worker can read and write until it closes its own descriptor. The underlying file or socket is released only when the last reference closes. This is why a leaked duplicate can keep a pipe reader from seeing EOF.",
+          "checklist": [
+            "Closing a descriptor drops one reference.",
+            "The open file description survives while another descriptor refers to it.",
+            "The last close releases the resource.",
+            "A leaked duplicate prevents EOF."
+          ]
+        },
+        {
+          "id": "L01-3",
+          "title": "Read return values",
+          "prompt": "A recv call returns 12 even though the caller asked for 64 bytes. Explain the three meaningful return values and how the caller must continue.",
+          "code": "ssize_t n = read(fd, buffer, sizeof buffer);\n// n > 0: use n bytes\n// n == 0: EOF\n// n < 0: inspect errno",
+          "starter": "",
+          "placeholder": "Three returns and the loop",
+          "expectedOutput": "",
+          "explanation": "A positive return is the number of bytes actually transferred, which can be fewer than requested. Zero means orderly EOF for a stream. -1 means an error, with errno distinguishing EINTR, EAGAIN, and a real failure. The caller must advance by the returned count and call again until the frame is complete or EOF arrives. EAGAIN is not EOF; keep the buffered bytes and wait for readiness.",
+          "checklist": [
+            "Positive means bytes transferred, not the requested size.",
+            "Zero means EOF.",
+            "EINTR is a retry; EAGAIN is wait and resume.",
+            "Advance by the returned count."
+          ]
+        },
+        {
+          "id": "L01-4",
+          "title": "What survives exec",
+          "prompt": "A process opens a listening socket, then forks and execs a child. Which descriptors survive the exec, and how do you stop the child from inheriting the listener?",
+          "code": "int listener = socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);",
+          "starter": "",
+          "placeholder": "Survival rule, flag, and cleanup",
+          "expectedOutput": "",
+          "explanation": "Descriptors survive exec unless they are marked close-on-exec with FD_CLOEXEC. The child inherits every descriptor that is not marked, including the listening socket, which can keep the port open after the parent exits. Set close-on-exec at creation with SOCK_CLOEXEC or accept4, or call fcntl(fd, F_SETFD, FD_CLOEXEC) before exec. Close the descriptors the child does not need before exec.",
+          "checklist": [
+            "Descriptors survive exec by default.",
+            "FD_CLOEXEC closes them across exec.",
+            "Set the flag at creation or before exec.",
+            "Close unused descriptors in the child."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "L02",
+      "title": "Partial reads and writes",
+      "summary": "Handle every return path and preserve the remaining message state.",
+      "answerKind": "explain",
+      "variants": [
+        {
+          "id": "L02",
+          "title": "A framed read loop",
+          "prompt": "A client sends a decimal length, a colon, and that many payload bytes. recv may return any prefix. Describe the state and the completion condition.",
+          "code": "// wire: <decimal-digit-count>:<payload>\n// chunks may split the header or the payload",
+          "starter": "",
+          "placeholder": "State, completion condition, EOF and EAGAIN",
+          "expectedOutput": "",
+          "explanation": "Keep a bounded buffer and append every positive recv result. Parse the decimal length only after the colon appears, reject malformed or over-limit lengths, then wait until the buffer holds the header plus the declared payload. A zero return is EOF and may be a truncated frame. EAGAIN means stop and resume later. Process complete frames and preserve any bytes after the first frame for the next parse.",
+          "checklist": [
+            "Append positive reads to a bounded buffer.",
+            "Parse the length only after the delimiter.",
+            "Wait for header plus payload before completing.",
+            "Preserve bytes for the next frame."
+          ]
+        },
+        {
+          "id": "L02-2",
+          "title": "A partial write loop",
+          "prompt": "write returns 20 even though the caller passed 100 bytes. Explain why and give the loop that finishes the message.",
+          "code": "size_t sent = 0;\nwhile (sent < length) {\n  ssize_t n = write(fd, data + sent, length - sent);\n  if (n < 0 && errno == EINTR) continue;\n  if (n < 0 && errno == EAGAIN) { wait_for_writable(fd); continue; }\n  if (n <= 0) fail();\n  sent += static_cast<size_t>(n);\n}",
+          "starter": "",
+          "placeholder": "Why partial, the loop, and the stop conditions",
+          "expectedOutput": "",
+          "explanation": "write may accept fewer bytes than requested, especially on a socket or a pipe with a limited buffer. The caller must advance the pointer by the return value and call write again with the remaining count. A return of -1 with EINTR is retried; EAGAIN means wait for writability and resume. Zero is not a normal write result for a positive count. The loop ends only when all bytes are written or a real error occurs.",
+          "checklist": [
+            "write can be partial.",
+            "Advance the pointer and reduce the count.",
+            "Retry EINTR; wait on EAGAIN.",
+            "Stop on a real error or completion."
+          ]
+        },
+        {
+          "id": "L02-3",
+          "title": "EOF, error, and EAGAIN",
+          "prompt": "A read loop stops on any non-positive return. Explain why that loses data and how to distinguish the three cases.",
+          "code": "",
+          "starter": "",
+          "placeholder": "Three cases and the loop behavior",
+          "expectedOutput": "",
+          "explanation": "A zero return is EOF. A negative return is an error, and errno separates EINTR, EAGAIN, and a real failure. EINTR means retry immediately. EAGAIN means the nonblocking descriptor has no data now; keep the buffer and wait for readiness. Stopping on EAGAIN drops the connection's pending state. Stopping on EINTR aborts a read that would have succeeded. Only EOF or a real error ends the stream.",
+          "checklist": [
+            "Zero is EOF.",
+            "EINTR is a retry.",
+            "EAGAIN is wait and resume.",
+            "Only EOF or a real error ends the stream."
+          ]
+        },
+        {
+          "id": "L02-4",
+          "title": "Reject a malformed frame",
+          "prompt": "A frame declares a length of 2,000,000,000 or omits the colon. Explain the bounded parser's response.",
+          "code": "",
+          "starter": "",
+          "placeholder": "Validation order and the failure policy",
+          "expectedOutput": "",
+          "explanation": "The parser must bound the header and the payload before allocating or waiting. Reject a missing delimiter after a maximum header length, a non-decimal length, a negative or zero length where the protocol forbids it, and a length above the configured maximum. Close the connection or skip to the next valid frame according to the protocol. Never allocate the declared size blindly; the peer controls it.",
+          "checklist": [
+            "Bound the header length.",
+            "Reject non-decimal and over-limit lengths.",
+            "Do not allocate from an untrusted size.",
+            "Name the close or skip policy."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "L03",
+      "title": "Process lifetime",
+      "summary": "Trace fork, exec, and wait, including ownership and cleanup.",
+      "answerKind": "explain",
+      "variants": [
+        {
+          "id": "L03",
+          "title": "fork returns twice",
+          "prompt": "A process forks to run a child and reads from a pipe. Explain the two return values, what each process owns, and the first thing each side should close.",
+          "code": "pid_t pid = fork();\nif (pid == 0) {\n  close(read_end);\n  write(write_end, \"hi\", 2);\n  _exit(0);\n}\nclose(write_end);",
+          "starter": "",
+          "placeholder": "Return values, ownership, first close",
+          "expectedOutput": "",
+          "explanation": "fork returns zero in the child and the child's pid in the parent, or -1 on failure. Both processes have copies of the descriptors. The parent usually closes the read end it does not use while the child writes, and the child closes the write end after writing. If either side keeps the other end open, the reader may never see EOF. The child should use _exit after a failed exec path rather than running the parent's atexit handlers.",
+          "checklist": [
+            "Zero in the child, pid in the parent.",
+            "Both inherit the descriptors.",
+            "Each side closes the end it does not use.",
+            "A failed exec child should _exit."
+          ]
+        },
+        {
+          "id": "L03-2",
+          "title": "exec returns only on failure",
+          "prompt": "A child calls execvp and then prints an error and returns from main. Explain what the parent observes and the correct failure path.",
+          "code": "",
+          "starter": "",
+          "placeholder": "What returns, the failure path, and wait",
+          "expectedOutput": "",
+          "explanation": "A successful exec replaces the process image and never returns. If execvp returns, it failed; errno describes why. The child should report the failure on a dedicated descriptor or exit with a distinct status, then call _exit. Returning from main in the child can run the parent's cleanup and duplicate buffered output. The parent should wait for the child and interpret the exit status.",
+          "checklist": [
+            "exec returns only on failure.",
+            "Report errno and exit with a distinct status.",
+            "Use _exit in the child failure path.",
+            "The parent waits and checks the status."
+          ]
+        },
+        {
+          "id": "L03-3",
+          "title": "Reap every child",
+          "prompt": "A server forks workers and calls wait once at shutdown. Some children remain zombies. Explain the cause and the loop that reaps them.",
+          "code": "while ((pid = waitpid(-1, &status, 0)) > 0) {\n  handle_exit(pid, status);\n}\nif (pid < 0 && errno != ECHILD) fail();",
+          "starter": "",
+          "placeholder": "Cause and the reap loop",
+          "expectedOutput": "",
+          "explanation": "A zombie is a child that has exited but whose status has not been collected. wait or waitpid collects one child at a time, so a single call does not reap a group. Loop with waitpid(-1, &status, 0) until it returns -1 with ECHILD, retrying on EINTR. In a long-running server, reap in a SIGCHLD handler through a self-pipe, or use a dedicated reaper. Ignoring SIGCHLD without reaping is not a fix.",
+          "checklist": [
+            "A zombie is an uncollected exit status.",
+            "One wait reaps one child.",
+            "Loop until ECHILD.",
+            "Retry EINTR and avoid blocking work in the handler."
+          ]
+        },
+        {
+          "id": "L03-4",
+          "title": "A listener that outlives its parent",
+          "prompt": "A child execs a long-running worker but keeps the parent's listening socket open. The service cannot restart because the port is still bound. Explain the cause and the two fixes.",
+          "code": "",
+          "starter": "",
+          "placeholder": "Cause, flag or close, verification",
+          "expectedOutput": "",
+          "explanation": "The child inherited the listening descriptor across exec. Even after the parent exits, the open file description keeps the socket alive, so the port remains bound. Set close-on-exec on the listener, or close the listener explicitly in the child before exec. Descriptor inheritance is the default; it is not limited to the descriptors the worker uses.",
+          "checklist": [
+            "The descriptor survived exec.",
+            "The open file description keeps the port bound.",
+            "Set FD_CLOEXEC or close in the child.",
+            "Check other inherited descriptors too."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "L04",
+      "title": "Pipes and signals",
+      "summary": "Repair shutdown paths and name their race or leak risk.",
+      "answerKind": "explain",
+      "variants": [
+        {
+          "id": "L04",
+          "title": "Pipe EOF needs every writer closed",
+          "prompt": "A reader blocks on a pipe after the writer exits. A duplicate of the write end is still open in another process. Explain the EOF rule and the fix.",
+          "code": "",
+          "starter": "",
+          "placeholder": "EOF rule, the leaked copy, and the fix",
+          "expectedOutput": "",
+          "explanation": "A pipe reader sees EOF only after every descriptor for the write end is closed. A duplicate held by another process or thread keeps the pipe open, so the read blocks. Find every copy of the write end and close it in the processes that do not write. Set close-on-exec on copies that should not survive exec. The same rule applies to socket shutdown in a forked service.",
+          "checklist": [
+            "EOF requires all write ends closed.",
+            "A duplicate keeps the pipe open.",
+            "Close unused copies in every process.",
+            "Use close-on-exec where appropriate."
+          ]
+        },
+        {
+          "id": "L04-2",
+          "title": "SIGPIPE and EPIPE",
+          "prompt": "A server writes to a pipe whose reader has closed. The process dies with SIGPIPE. Explain the signal, the write error, and the two repairs.",
+          "code": "",
+          "starter": "",
+          "placeholder": "Signal, EPIPE, and two repairs",
+          "expectedOutput": "",
+          "explanation": "Writing to a pipe or socket with no reader raises SIGPIPE, whose default action terminates the process. If the signal is ignored, the write returns -1 with EPIPE. Repair by ignoring SIGPIPE and handling EPIPE as a normal peer disconnect, or by blocking the signal and using send with MSG_NOSIGNAL where the platform supports it. Do not treat EPIPE as a fatal process error.",
+          "checklist": [
+            "SIGPIPE default terminates the process.",
+            "Ignoring it turns the write into EPIPE.",
+            "Handle EPIPE as a disconnect.",
+            "Mention MSG_NOSIGNAL as the socket option."
+          ]
+        },
+        {
+          "id": "L04-3",
+          "title": "Signal-safety",
+          "prompt": "A SIGINT handler calls printf, malloc, and a mutex lock. Explain why that is unsafe and give the self-pipe pattern.",
+          "code": "void on_signal(int) {\n  int saved = errno;\n  char byte = 1;\n  write(signal_pipe[1], &byte, 1);\n  errno = saved;\n}",
+          "starter": "",
+          "placeholder": "Unsafe calls, self-pipe, handler contents",
+          "expectedOutput": "",
+          "explanation": "A signal handler can interrupt the process at any point, including inside malloc or stdio. Only async-signal-safe functions may be called there; printf, malloc, and most locks are not. Write one byte to a self-pipe or eventfd from the handler, and let the event loop read it and perform the real work. Keep the handler to a save of errno, the write, and a restore.",
+          "checklist": [
+            "Handlers interrupt arbitrary code.",
+            "Only async-signal-safe calls are allowed.",
+            "Self-pipe or eventfd hands work to the loop.",
+            "Save and restore errno."
+          ]
+        },
+        {
+          "id": "L04-4",
+          "title": "Shutdown ordering",
+          "prompt": "A service has a producer, a queue, and a consumer. Shutdown sometimes hangs. Describe the order that avoids a lost wakeup and a blocked join.",
+          "code": "",
+          "starter": "",
+          "placeholder": "Order, wakeup, and the hang",
+          "expectedOutput": "",
+          "explanation": "Stop accepting new work first, then signal the queue that no more items will arrive. Wake every waiter, let the consumer drain or cancel by an explicit policy, and only then join. Close pipe write ends before waiting for the reader to see EOF. A consumer waiting on a queue that never closes, or a producer blocked on a full queue after the consumer stopped, is the usual hang. Name the policy for queued work.",
+          "checklist": [
+            "Stop producers before closing the queue.",
+            "Wake every waiter.",
+            "Close write ends before waiting for EOF.",
+            "State the drain or cancel policy."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "L05",
+      "title": "TCP setup",
+      "summary": "State the purpose and failure boundary of every socket call.",
+      "answerKind": "explain",
+      "variants": [
+        {
+          "id": "L05",
+          "title": "socket to accept",
+          "prompt": "Walk through a TCP server from socket to accept. Name the purpose and the error path of each call.",
+          "code": "",
+          "starter": "",
+          "placeholder": "Call order, purpose, error paths",
+          "expectedOutput": "",
+          "explanation": "socket creates the endpoint. bind assigns the local address and port; SO_REUSEADDR helps restart after TIME_WAIT but does not allow two live listeners. listen marks it passive and sets the backlog. accept returns a new connected descriptor or -1 with EINTR, EAGAIN, or a real error. Close the listener when done. Each call can fail, and the error path must close what was already created.",
+          "checklist": [
+            "Name socket, bind, listen, accept in order.",
+            "SO_REUSEADDR does not allow two live listeners.",
+            "accept can fail with EINTR or EAGAIN.",
+            "Close the listener and partial state."
+          ]
+        },
+        {
+          "id": "L05-2",
+          "title": "connect can be in progress",
+          "prompt": "A nonblocking connect returns -1 with EINPROGRESS. Explain what to wait for and how to learn whether the connection succeeded.",
+          "code": "int error = 0;\nsocklen_t length = sizeof error;\ngetsockopt(fd, SOL_SOCKET, SO_ERROR, &error, &length);",
+          "starter": "",
+          "placeholder": "Wait condition, SO_ERROR, timeout",
+          "expectedOutput": "",
+          "explanation": "EINPROGRESS means the handshake started and the result will arrive later. Wait for writability with poll or epoll, then read SO_ERROR with getsockopt. A zero value means success; a nonzero value is the connect error. Do not treat EINPROGRESS as failure, and do not call connect again on the same socket. A timeout path must close the socket.",
+          "checklist": [
+            "EINPROGRESS is not a failure.",
+            "Wait for writability.",
+            "Read SO_ERROR for the result.",
+            "Close on timeout or error."
+          ]
+        },
+        {
+          "id": "L05-3",
+          "title": "TCP is a byte stream",
+          "prompt": "A sender writes two messages with two send calls. The receiver reads once and assumes one message. Explain what TCP guarantees and what it does not.",
+          "code": "",
+          "starter": "",
+          "placeholder": "Guarantee, non-guarantee, framing",
+          "expectedOutput": "",
+          "explanation": "TCP delivers an ordered byte stream. It does not preserve send boundaries. A single read can return part of one message, all of one and part of the next, or several messages. The receiver needs an application framing rule: a length prefix, a delimiter, or a fixed-size header. The send call's return value is a byte count, not a message count. Framing belongs above TCP.",
+          "checklist": [
+            "TCP preserves order, not message boundaries.",
+            "One read can cross several sends.",
+            "Use length prefixes or delimiters.",
+            "send returns a byte count."
+          ]
+        },
+        {
+          "id": "L05-4",
+          "title": "shutdown versus close",
+          "prompt": "A client wants to stop sending but still receive the server's reply. Explain shutdown and close, and the failure if close is used first.",
+          "code": "",
+          "starter": "",
+          "placeholder": "Half-close, read path, failure",
+          "expectedOutput": "",
+          "explanation": "shutdown(fd, SHUT_WR) sends a FIN and leaves the read side usable, so the peer sees EOF on its read while the client can still receive. close releases the descriptor and may discard pending data or make the reply unreadable. For a half-close, use shutdown on the write side, read the reply, then close. The peer must also close its write side for the client to see EOF.",
+          "checklist": [
+            "shutdown SHUT_WR is a half-close.",
+            "The read side remains usable.",
+            "close releases the descriptor and can lose the reply.",
+            "Both sides must close their write side for EOF."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "L06",
+      "title": "Blocking and nonblocking sockets",
+      "summary": "Diagnose premature parses and write the retry loop.",
+      "answerKind": "explain",
+      "variants": [
+        {
+          "id": "L06",
+          "title": "A blocking socket blocks the thread",
+          "prompt": "A single-threaded server handles one client with blocking recv. A slow client stops every other client. Explain the cause and two designs that fix it.",
+          "code": "",
+          "starter": "",
+          "placeholder": "Cause, two designs, timeout limit",
+          "expectedOutput": "",
+          "explanation": "A blocking recv sleeps the whole thread until data, EOF, or an error arrives. If that thread also accepts and serves other clients, one slow peer stops the service. Use one thread or process per connection, or make the sockets nonblocking and drive them from poll or epoll. A timeout alone bounds the stall but does not let the thread serve others. The design choice is isolation versus an event loop.",
+          "checklist": [
+            "Blocking recv sleeps the thread.",
+            "One slow peer stops the others.",
+            "Thread per connection or an event loop.",
+            "A timeout bounds the stall, not the design."
+          ]
+        },
+        {
+          "id": "L06-2",
+          "title": "Readiness is not completion",
+          "prompt": "poll reports POLLIN. The handler calls recv once and parses the result as a complete message. Explain the mistake.",
+          "code": "",
+          "starter": "",
+          "placeholder": "Readiness meaning, buffer, completion",
+          "expectedOutput": "",
+          "explanation": "POLLIN means at least one byte is available. recv can return a partial header, a partial payload, or a combination of messages. The handler must append to a buffer and parse only complete frames. A frame is complete when the declared bytes are present, not when a read returns. Preserve the remainder after the first frame.",
+          "checklist": [
+            "POLLIN means some data, not a whole message.",
+            "Append to a buffer.",
+            "Parse complete frames only.",
+            "Preserve the remainder."
+          ]
+        },
+        {
+          "id": "L06-3",
+          "title": "The nonblocking retry loop",
+          "prompt": "A nonblocking write returns -1 with EAGAIN. Explain what the caller should do and what it must not do.",
+          "code": "",
+          "starter": "",
+          "placeholder": "Meaning, wait, preserve, avoid",
+          "expectedOutput": "",
+          "explanation": "EAGAIN means the operation cannot make progress now. Wait for writability with poll or epoll, then retry the remaining bytes. Preserve the offset and the buffer. Do not close, do not treat it as a fatal error, and do not spin on the same call. The same rule applies to read with EAGAIN on the read side.",
+          "checklist": [
+            "EAGAIN means no progress now.",
+            "Wait for the matching readiness event.",
+            "Preserve the offset and buffer.",
+            "Do not spin or close."
+          ]
+        },
+        {
+          "id": "L06-4",
+          "title": "A deadline, not a spin",
+          "prompt": "A nonblocking client loops on recv without polling until it gets the whole reply. Explain the CPU failure and the deadline design.",
+          "code": "",
+          "starter": "",
+          "placeholder": "CPU failure, deadline, timeout report",
+          "expectedOutput": "",
+          "explanation": "A tight loop on a nonblocking descriptor burns CPU and never yields. Use poll or epoll with a deadline, retry only when readiness arrives, and close when the deadline passes. The deadline is a point in time, not a retry count. On timeout, cancel the operation, release the buffer, and report a timeout distinct from EOF and a real error.",
+          "checklist": [
+            "A tight loop spins.",
+            "Wait with a deadline.",
+            "Retry only on readiness.",
+            "Distinguish timeout from EOF and error."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "L07",
+      "title": "epoll and readiness",
+      "summary": "Explain level and edge triggering, draining, and rearm.",
+      "answerKind": "explain",
+      "variants": [
+        {
+          "id": "L07",
+          "title": "Level versus edge",
+          "prompt": "Compare level-triggered and edge-triggered epoll for a readable socket. When does each wake the loop?",
+          "code": "",
+          "starter": "",
+          "placeholder": "Two modes, wakeup rule, drain rule",
+          "expectedOutput": "",
+          "explanation": "Level-triggered epoll reports readiness as long as the condition holds, so a handler that does not drain will be called again. Edge-triggered epoll reports the transition from not-ready to ready. If the handler reads only part of the available data, no new edge arrives and the remaining data can stall. Edge triggering requires draining until EAGAIN and careful rearm when a handler cannot finish.",
+          "checklist": [
+            "Level repeats while ready.",
+            "Edge reports the transition.",
+            "Edge requires draining.",
+            "Rearm when work is deferred."
+          ]
+        },
+        {
+          "id": "L07-2",
+          "title": "A missed drain stalls the connection",
+          "prompt": "An edge-triggered handler reads 4 KB once and returns. The socket still has data. Explain why it may never wake again and the repair.",
+          "code": "",
+          "starter": "",
+          "placeholder": "Why no wake, drain loop, rearm",
+          "expectedOutput": "",
+          "explanation": "The first read consumed part of the available data. The readiness edge was already delivered, and the socket did not transition from not-ready to ready again, so epoll may not report it. The handler must read in a loop until recv returns EAGAIN or EOF. If it stops early for fairness, it must rearm with EPOLLONESHOT or otherwise arrange another event. A missed drain looks like a hang, not an error.",
+          "checklist": [
+            "The edge was already delivered.",
+            "Read until EAGAIN or EOF.",
+            "A fairness stop needs a rearm.",
+            "The symptom is a stall."
+          ]
+        },
+        {
+          "id": "L07-3",
+          "title": "Accept until EAGAIN",
+          "prompt": "An edge-triggered loop accepts one connection per event. A burst of connections leaves clients waiting. Explain the accept loop and the EMFILE case.",
+          "code": "for (;;) {\n  int client = accept4(listener, nullptr, nullptr, SOCK_NONBLOCK | SOCK_CLOEXEC);\n  if (client < 0) {\n    if (errno == EAGAIN || errno == EWOULDBLOCK) break;\n    if (errno == EINTR) continue;\n    handle_accept_error(errno);\n    break;\n  }\n  register_client(client);\n}",
+          "starter": "",
+          "placeholder": "Accept loop, flags, EMFILE",
+          "expectedOutput": "",
+          "explanation": "The listen socket is edge-triggered too. Accept in a loop until accept returns EAGAIN. Each accepted descriptor must be set nonblocking and registered. If accept fails with EMFILE, the process is out of descriptors; stop accepting, keep the existing connections, and free or reserve a descriptor rather than spinning on a level-triggered listener.",
+          "checklist": [
+            "Accept until EAGAIN.",
+            "Set each accepted descriptor nonblocking.",
+            "EMFILE needs a bounded recovery.",
+            "Do not spin on a full descriptor table."
+          ]
+        },
+        {
+          "id": "L07-4",
+          "title": "EPOLLONESHOT and rearm",
+          "prompt": "Two worker threads share an epoll set. One event fires twice and both threads handle the same socket. Explain EPOLLONESHOT and the rearm sequence.",
+          "code": "",
+          "starter": "",
+          "placeholder": "Race, one-shot, rearm order",
+          "expectedOutput": "",
+          "explanation": "Without one-shot, a level-triggered event can be delivered again while the first handler still owns the socket. EPOLLONESHOT disables the registration after one event, so only one thread handles it. The handler must rearm with EPOLL_CTL_MOD when it is ready for more, after updating its state. Rearm from the same ownership context, and handle the case where the handler closes the socket instead.",
+          "checklist": [
+            "One-shot disables after one event.",
+            "Only one thread owns the socket at a time.",
+            "Rearm with EPOLL_CTL_MOD when ready.",
+            "Do not rearm after close."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "L08",
+      "title": "Tool choice",
+      "summary": "Choose a tool from the failure, and state what its evidence proves.",
+      "answerKind": "explain",
+      "variants": [
+        {
+          "id": "L08",
+          "title": "A crash",
+          "prompt": "A process exits with SIGSEGV and no core file. Explain the first commands you would run and what a backtrace can and cannot prove.",
+          "code": "gdb --args ./service --config config.toml\n(gdb) run\n(gdb) bt full",
+          "starter": "",
+          "placeholder": "Commands, evidence, limit",
+          "expectedOutput": "",
+          "explanation": "Check the exit status and enable core dumps or run under gdb. Build with symbols, then use `gdb --args`, `run`, and `bt full`. A backtrace shows the call path at the crash; it does not prove the root cause if the stack is corrupted or the crash is a delayed effect. Inspect the faulting address, registers, and the object lifetime around the frame.",
+          "checklist": [
+            "Confirm the signal and enable a core or gdb.",
+            "Build with symbols.",
+            "Read the faulting frame and address.",
+            "A backtrace is evidence, not a root cause."
+          ]
+        },
+        {
+          "id": "L08-2",
+          "title": "A leak",
+          "prompt": "Memory grows across requests. Explain when LeakSanitizer or Valgrind is the right first tool and what the report identifies.",
+          "code": "",
+          "starter": "",
+          "placeholder": "Tool, command, report, limit",
+          "expectedOutput": "",
+          "explanation": "ASan with LeakSanitizer reports allocations that are still reachable through no live pointer at exit. Build with `-fsanitize=address` and run a small representative workload. Valgrind is slower but works without rebuilding and can show the allocation stack. The report names the allocation site and the stack; it does not prove which request path forgot the release. Pair it with ownership reasoning and a bounded reproduction.",
+          "checklist": [
+            "Use LSan or Valgrind for leaked allocations.",
+            "Run a small representative workload.",
+            "Read the allocation stack.",
+            "The tool finds the site, not the design cause."
+          ]
+        },
+        {
+          "id": "L08-3",
+          "title": "A use-after-free",
+          "prompt": "A request handler reads a string after its owner has been destroyed. Explain the sanitizer build and the report fields you need.",
+          "code": "",
+          "starter": "",
+          "placeholder": "Flags, report fields, repair",
+          "expectedOutput": "",
+          "explanation": "Build with `-fsanitize=address -fsanitize-address-use-after-scope -g`. ASan reports the freed allocation, the free stack, and the use stack. The two stacks together show the lifetime boundary. The report proves this execution; it does not prove every path is fixed. Repair ownership so the reader outlives the object or holds a copy, then rerun the same reproduction.",
+          "checklist": [
+            "Use ASan with use-after-scope.",
+            "Read the free and use stacks.",
+            "Name the lifetime boundary.",
+            "Rerun the same reproduction after the repair."
+          ]
+        },
+        {
+          "id": "L08-4",
+          "title": "A data race",
+          "prompt": "A counter is sometimes wrong under load. Explain why ASan is the wrong tool and what TSan reports.",
+          "code": "",
+          "starter": "",
+          "placeholder": "Wrong tool, report, schedule limit",
+          "expectedOutput": "",
+          "explanation": "ASan checks memory validity, not ordering. ThreadSanitizer with `-fsanitize=thread` reports conflicting accesses from two threads, the stacks, and the lock or atomic that would order them. A clean run is not proof because the race may not occur in that schedule. Repair with an atomic or one mutex on every access, then rerun under TSan with the same workload.",
+          "checklist": [
+            "ASan does not detect races.",
+            "TSan reports both stacks and the ordering.",
+            "A clean run is not proof.",
+            "Rerun the same workload after the fix."
+          ]
+        },
+        {
+          "id": "L08-5",
+          "title": "A wrong result",
+          "prompt": "A calculation returns the wrong value only for one input. Explain the debugger and differential approach you would use before adding logging.",
+          "code": "",
+          "starter": "",
+          "placeholder": "Reproduction, reference, first divergence",
+          "expectedOutput": "",
+          "explanation": "Reproduce the smallest failing input and compare the actual value with a hand calculation or an independent reference. Use assertions at the boundaries and a debugger to inspect the state at the first divergence. A differential test against a simple implementation localizes the step. Logging is useful after you know what to watch; adding it first often changes timing and hides the bug.",
+          "checklist": [
+            "Minimize the failing input.",
+            "Compare with an independent reference.",
+            "Find the first divergent state.",
+            "Add logging only after the target is known."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "L09",
+      "title": "Build and test workflow",
+      "summary": "Reproduce, narrow, fix, and verify one build or test failure.",
+      "answerKind": "explain",
+      "variants": [
+        {
+          "id": "L09",
+          "title": "Reproduce a build failure",
+          "prompt": "A CI build fails but the local build passes. List the first four facts you would capture before changing code.",
+          "code": "",
+          "starter": "",
+          "placeholder": "Four facts, clean repro, first error",
+          "expectedOutput": "",
+          "explanation": "Capture the exact command, the compiler and standard library versions, the environment variables that affect the build, and the first error in the log. Reproduce in a clean directory with the same generator and flags. Compare the configured options and dependency versions. The first error is the one to chase; later errors may be fallout. Do not change code until the difference between the two environments is named.",
+          "checklist": [
+            "Capture command, toolchain, environment, first error.",
+            "Reproduce in a clean directory.",
+            "Compare configure options and dependencies.",
+            "Chase the first error only."
+          ]
+        },
+        {
+          "id": "L09-2",
+          "title": "Bisect a regression",
+          "prompt": "A test passed last week and fails now. Explain the good and bad points and the command you would use to find the first bad commit.",
+          "code": "git bisect start\ngit bisect bad HEAD\ngit bisect good <known-good>\n# run the test, then: git bisect good | git bisect bad",
+          "starter": "",
+          "placeholder": "Endpoints, command, first bad commit",
+          "expectedOutput": "",
+          "explanation": "Pick a known good commit and a known bad commit, and a single test command that distinguishes them. Run `git bisect start`, mark the bad and good points, and let git check out the midpoint. Run the same command at each step and mark good or bad. Stop at the first bad commit, then inspect its diff and add a regression test. Keep the working tree clean before starting.",
+          "checklist": [
+            "Name a deterministic test command.",
+            "Use a known good and bad commit.",
+            "Run the same command at every midpoint.",
+            "Turn the first bad commit into a regression test."
+          ]
+        },
+        {
+          "id": "L09-3",
+          "title": "Configure, compile, or link",
+          "prompt": "A build fails with an undefined reference. Explain how you decide whether the failure is configure, compile, or link, and the first command for each.",
+          "code": "",
+          "starter": "",
+          "placeholder": "Stage, diagnostic, first command",
+          "expectedOutput": "",
+          "explanation": "A configure failure appears before any object is built, usually in CMake or the compiler feature check. A compile failure names a source file and a diagnostic. A link failure has all objects built and reports an unresolved symbol or a duplicate definition. For a link failure, inspect the link command, the library order, and whether the definition is in a built target. `nm` or `ldd` can confirm what the artifact provides.",
+          "checklist": [
+            "Place the failure in the build stage.",
+            "Read the first diagnostic.",
+            "Inspect the link command and library order.",
+            "Confirm the symbol in the artifact."
+          ]
+        },
+        {
+          "id": "L09-4",
+          "title": "Triage a test failure",
+          "prompt": "A test fails only when the suite runs in parallel. Explain the first experiment and the evidence you need.",
+          "code": "",
+          "starter": "",
+          "placeholder": "Experiment order, evidence, next step",
+          "expectedOutput": "",
+          "explanation": "Run the failing test alone, then run the suite serially, then run the smallest parallel subset that still fails. That separates a test-order dependency from a real concurrency bug. Capture the seed, the test command, and the environment. If the failure disappears under logging, treat it as a timing or observer effect and use a lower-perturbation probe. Change one variable at a time.",
+          "checklist": [
+            "Run alone, serially, then a minimal parallel subset.",
+            "Capture seed, command, environment.",
+            "One variable per experiment.",
+            "Name the remaining hypothesis."
+          ]
+        }
       ]
     }
   ]

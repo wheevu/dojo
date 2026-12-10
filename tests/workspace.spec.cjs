@@ -13,8 +13,12 @@ const path = require('node:path');
 const readline = require('node:readline');
 
 const repo = path.resolve(__dirname, '..');
-const exercises = JSON.parse(fs.readFileSync(path.join(repo, 'practice/exercises.json'), 'utf8')).exercises;
+const exerciseDocument = JSON.parse(fs.readFileSync(path.join(repo, 'practice/exercises.json'), 'utf8'));
+const exercises = exerciseDocument.modules.flatMap(module => module.variants);
+const d01Module = exerciseDocument.modules.find(module => module.id === 'D01');
 const first = exercises.find(e => e.id === 'D01');
+const second = exercises.find(e => e.id === 'D01-2');
+const debugExercise = exercises.find(e => e.id === 'D02');
 
 const test = base.extend({
   workspace: async ({}, use) => {
@@ -227,14 +231,16 @@ test('primary action is keyboard reachable and its text meets contrast', async (
   await expect(page.getByLabel('Your answer', { exact: true })).toBeVisible();
 });
 
-test('roadmap and custom review do not compete with the home exercise', async ({ page, workspace }, testInfo) => {
+test('roadmap and library do not compete with the home exercise', async ({ page, workspace }, testInfo) => {
   await page.goto(workspace.url);
   await expect(page.getByRole('button', { name: 'Start practice', exact: true })).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('today-desktop.png') });
   await expect(page.getByRole('button', { name: 'Start review test', exact: true })).not.toBeVisible();
   await page.getByRole('button', { name: 'Roadmap', exact: true }).click();
   await expect(page.getByRole('main')).toContainText(/C\+\+|ownership|memory|starting point/i);
-  await page.getByRole('button', { name: 'Custom review', exact: true }).click();
+  await page.getByRole('button', { name: 'Library', exact: true }).click();
+  await expect(page.getByRole('main')).toContainText(/problems/i);
+  await page.getByRole('tab', { name: 'Timed review' }).click();
   await expect(page.getByRole('main')).toContainText(/timer|minutes|difficulty/i);
   await page.getByRole('button', { name: 'Today', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Start practice', exact: true })).toBeVisible();
@@ -388,14 +394,15 @@ test('pausing during a hint leaves help usable after resuming', async ({ page, w
   await expect(await coachPanel(page)).toContainText('Expected output');
 });
 
-test('custom review starts, resumes after navigation, and saves into history', async ({ page, workspace }) => {
+test('the timed review starts, resumes after navigation, and saves into history', async ({ page, workspace }) => {
   await page.goto(workspace.url);
-  await page.getByRole('button', { name: 'Custom review', exact: true }).click();
+  await page.getByRole('button', { name: 'Library', exact: true }).click();
+  await page.getByRole('tab', { name: 'Timed review' }).click();
   await page.getByLabel('Question count', { exact: true }).selectOption('1');
   await page.getByRole('button', { name: 'Start review test', exact: true }).click();
   await expect(page.getByRole('button', { name: 'End test', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Roadmap', exact: true }).click();
-  await page.getByRole('button', { name: 'Custom review', exact: true }).click();
+  await page.getByRole('button', { name: 'Today', exact: true }).click();
   await page.getByRole('button', { name: 'Resume review', exact: true }).click();
   await page.getByRole('button', { name: 'End test', exact: true }).click();
   await page.getByRole('button', { name: 'Save session', exact: true }).click();
@@ -471,7 +478,7 @@ test('UX-01 fresh Today has one primary action, no coach column, no counters or 
   // Grounded recommendation facts: title, description, task label, reason.
   await expect(page.getByRole('main')).toContainText('Output prediction');
   await expect(page.getByRole('main')).toContainText('Next in your current stage');
-  await expect(page.getByRole('main')).toContainText(first.title);
+  await expect(page.getByRole('main')).toContainText(d01Module.title);
 
   // Each alternative names its exercise and its task kind, and the mock
   // restriction is stated before it can be started.
@@ -492,14 +499,15 @@ test('UX-01 fresh Today has one primary action, no coach column, no counters or 
   await page.screenshot({ path: testInfo.outputPath('today-ux-desktop.png') });
 });
 
-test('UX-02 paused work and an incomplete result save take precedence over a recommendation', async ({ page, workspace }) => {
+test('UX-02 unfinished work stays visible and never blocks the next exercise', async ({ page, workspace }) => {
   await begin(page, workspace);
   await page.getByLabel('Your answer', { exact: true }).fill('half an answer');
   await clickAction(page, 'Save and leave');
+  await expect(page.locator('#today-attempts .attempt-row')).toHaveCount(1);
+  await expect(page.getByRole('main')).toContainText('In progress');
   await expect(page.getByRole('button', { name: 'Resume practice', exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Start practice', exact: true })).not.toBeVisible();
+  await expect(page.getByRole('button', { name: 'Start practice', exact: true })).toBeVisible();
   await expect(page.getByRole('main')).toContainText('Draft saved');
-  await expect(page.getByRole('main')).toContainText(/remaining/);
 
   // Finish the attempt, then make the result write fail exactly as the API
   // suite does, so the record stays incomplete across a reload.
@@ -512,14 +520,213 @@ test('UX-02 paused work and an incomplete result save take precedence over a rec
   await clickAction(page, 'Save result');
   await expect(page.getByRole('main')).toContainText('Result not fully saved', { timeout: 15000 });
   await expect(page.getByRole('button', { name: 'Finish saving result', exact: true })).toBeVisible();
+  const other = await (await page.request.post(`${workspace.url}/api/ring/start`, { data: { bankId: 'D02', mode: 'practice' } })).json();
+  expect(other.ok).toBeTruthy();
   await page.reload();
   await expect(page.getByRole('button', { name: 'Finish saving result', exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Resume practice', exact: true })).not.toBeVisible();
-  await expect(page.getByRole('button', { name: 'Start practice', exact: true })).not.toBeVisible();
+  await expect(page.getByRole('main')).toContainText('Choose another exercise');
+  await expect(page.getByRole('button', { name: 'Browse the library', exact: true })).toBeVisible();
+  expect(await page.locator('.button--primary:visible').count()).toBe(1);
   const status = await (await page.request.get(`${workspace.url}/api/ring/status`)).json();
-  expect(status.attempt.savingResult).toBe(true);
+  expect(status.attempts.some(attempt => attempt.savingResult)).toBe(true);
+
+  // A closing attempt that is no longer selected offers the direct retry in its
+  // row. Resuming it would be refused before ringClose ever ran.
+  const d01 = status.attempts.find(attempt => attempt.bankId === 'D01');
+  expect(d01.savingResult).toBe(true);
+  const d01row = page.locator(`.attempt-row[data-attempt-id="${d01.id}"]`);
+  await expect(d01row.getByRole('button', { name: 'Finish saving result', exact: true })).toHaveCount(0);
+  await page.locator(`.attempt-row[data-attempt-id="${other.attempt.id}"]`).getByRole('button', { name: 'Resume practice' }).click();
+  await expect(page.locator('#exercise-title')).toBeVisible();
+  await page.getByRole('button', { name: 'Today', exact: true }).click();
+  await expect(page.locator('#today-attempts .attempt-row')).toHaveCount(2);
+  await expect(d01row.getByRole('button', { name: 'Finish saving result', exact: true })).toBeVisible();
+
+  // Let the result write succeed this time, and watch that the retry never
+  // resumes the attempt: a save attempt would be refused before the close.
   fs.rmdirSync(log);
   fs.writeFileSync(log, '# Review log\n\n');
+  const saves = [];
+  page.on('request', request => {
+    if (request.method() !== 'POST' || !request.url().endsWith('/api/ring/save')) return;
+    try { saves.push(JSON.parse(request.postData() || '{}')); } catch { saves.push({}); }
+  });
+  // Toasts remove themselves, so watch the host instead of sampling it later.
+  await page.evaluate(() => {
+    window.__toastText = [];
+    new MutationObserver(records => {
+      records.forEach(record => record.addedNodes.forEach(node => {
+        if (node.nodeType === 1 && node.classList.contains('toast')) window.__toastText.push(node.textContent);
+      }));
+    }).observe(document.getElementById('toast-host'), { childList: true });
+  });
+  await clickAction(page, 'Finish saving result');
+  await expect(page.getByRole('main')).toContainText('Practice saved', { timeout: 15000 });
+  expect(saves.filter(payload => payload.attemptId === d01.id)).toHaveLength(0);
+  expect(await page.evaluate(() => window.__toastText)).toEqual([]);
+  const written = await savedSessionFiles(workspace);
+  expect(written).toHaveLength(1);
+  const session = JSON.parse(fs.readFileSync(path.join(workspace.root, 'Review sessions', written[0]), 'utf8'));
+  expect(session.elapsed_seconds).toBe(d01.elapsedSeconds);
+  expect(reviewLog(workspace).match(/attempt-id=/g)).toHaveLength(1);
+  const closed = await (await page.request.get(`${workspace.url}/api/ring/status`)).json();
+  expect(closed.attempts.map(attempt => attempt.bankId)).toEqual(['D02']);
+  expect(closed.attempts.filter(attempt => attempt.running)).toHaveLength(0);
+});
+
+test('starting D02 from the library keeps D01 draft and both attempts resumable', async ({ page, workspace }) => {
+  await begin(page, workspace);
+  const d01 = page.getByLabel('Your answer', { exact: true });
+  await d01.fill('D01 private draft');
+  await clickAction(page, 'Save and leave');
+  await page.getByRole('button', { name: 'Library', exact: true }).click();
+  await page.getByRole('tab', { name: 'Banks' }).click();
+  await page.getByRole('searchbox', { name: 'Search' }).fill('D02');
+  const row = page.locator('.library-item[data-library-id="D02"]');
+  await expect(row).toBeVisible();
+  await row.getByRole('button', { name: 'Start D02', exact: true }).click();
+  await expect(page.locator('#exercise-title')).toBeVisible();
+  const editor = page.locator('#ring-answer');
+  await expect(editor).toBeVisible();
+  await editor.fill('D02 separate draft');
+  await clickAction(page, 'Save and leave');
+  await expect(page.locator('#today-attempts .attempt-row')).toHaveCount(2);
+  await page.reload();
+  const status = await (await page.request.get(`${workspace.url}/api/ring/status`)).json();
+  expect(status.attempts.map(attempt => attempt.bankId)).toEqual(expect.arrayContaining(['D01', 'D02']));
+  await expect(page.locator('#today-attempts .attempt-row')).toHaveCount(2);
+  const d01id = status.attempts.find(attempt => attempt.bankId === 'D01').id;
+  const d02id = status.attempts.find(attempt => attempt.bankId === 'D02').id;
+  const d01row = page.locator(`.attempt-row[data-attempt-id="${d01id}"]`);
+  await d01row.getByRole('button', { name: 'Resume practice' }).click();
+  await expect(page.locator('#ring-answer')).toHaveValue('D01 private draft');
+  await clickAction(page, 'Save and leave');
+  const d02row = page.locator(`.attempt-row[data-attempt-id="${d02id}"]`);
+  await d02row.getByRole('button', { name: 'Resume practice' }).click();
+  await expect(page.locator('#ring-answer')).toHaveValue('D02 separate draft');
+  await clickAction(page, 'Save and leave');
+  await page.getByRole('button', { name: 'Roadmap', exact: true }).click();
+  const roadmapStart = page.getByRole('button', { name: 'Resume D01', exact: true });
+  await expect(roadmapStart).toBeVisible();
+  await roadmapStart.click();
+  await expect(page.locator('#exercise-title')).toBeVisible();
+  await expect(page.locator('#ring-answer')).toHaveValue('D01 private draft');
+  const laterStatus = await (await page.request.get(`${workspace.url}/api/ring/status`)).json();
+  expect(laterStatus.attempts.map(attempt => attempt.bankId)).toContain('D01');
+});
+
+test('legacy status.attempt fallback remains visible and resumable when attempts is absent', async ({ page, workspace }) => {
+  const started = await (await page.request.post(`${workspace.url}/api/ring/start`, { data: { bankId: 'D01', mode: 'practice' } })).json();
+  expect(started.ok).toBeTruthy();
+  const id = started.attempt.id;
+  await page.request.post(`${workspace.url}/api/ring/save`, { data: { attemptId: id, answer: 'legacy draft', paused: true } });
+  await page.route('**/api/ring/status', async route => {
+    const response = await route.fetch();
+    const body = await response.json();
+    delete body.attempts;
+    await route.fulfill({ response, json: body });
+  });
+  await page.goto(workspace.url);
+  await expect(page.locator('#today-attempts .attempt-row')).toHaveCount(1);
+  await page.getByRole('button', { name: 'Resume practice', exact: true }).click();
+  await expect(page.locator('#ring-answer')).toHaveValue('legacy draft');
+});
+
+test('an unreadable attempt store shows a recoverable error instead of an empty list', async ({ page, workspace }) => {
+  await page.route('**/api/ring/status', route => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({ ok: false, error: 'Attempt storage is unreadable.' }),
+  }));
+  await page.goto(workspace.url);
+  await expect(page.getByRole('alert')).toContainText('Attempt storage is unreadable.');
+  await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
+});
+
+test('starting a reused paused attempt restores its saved feedback', async ({ page, workspace }) => {
+  await begin(page, workspace);
+  const answer = page.locator('#ring-answer');
+  await answer.fill(first.expectedOutput);
+  await clickAction(page, 'Check answer');
+  await expect(page.getByRole('main')).toContainText('Output matches');
+  await clickAction(page, 'Save and leave');
+  await page.getByRole('button', { name: 'Library', exact: true }).click();
+  await page.getByRole('tab', { name: 'Banks' }).click();
+  await page.getByRole('searchbox', { name: 'Search' }).fill('D01');
+  await page.locator('.library-item[data-library-id="D01"]').getByRole('button', { name: 'Resume D01', exact: true }).click();
+  await expect(page.locator('#ring-answer')).toHaveValue(first.expectedOutput);
+  await expect(page.getByRole('main')).toContainText('Output matches');
+});
+
+test('a library row resumes its draft and opens a new variant beside it', async ({ page, workspace }) => {
+  await begin(page, workspace);
+  await page.locator('#ring-answer').fill('D01 draft stays');
+  await clickAction(page, 'Save and leave');
+  await page.getByRole('button', { name: 'Library', exact: true }).click();
+  await page.getByRole('tab', { name: 'Banks' }).click();
+  await page.getByRole('searchbox', { name: 'Search' }).fill('D01');
+  const row = page.locator('.library-item[data-library-id="D01"]');
+  await expect(row).toContainText('5 variants');
+  await expect(row.getByRole('button', { name: 'Resume D01', exact: true })).toBeVisible();
+  await expect(row.getByRole('button', { name: 'New variant for D01', exact: true })).toBeVisible();
+
+  await row.getByRole('button', { name: 'New variant for D01', exact: true }).click();
+  await expect(page.getByRole('heading', { name: second.title, exact: true })).toBeVisible();
+  await expect(page.getByRole('main')).toContainText('Variant 2 of 5');
+  await expect(page.locator('#ring-answer')).toHaveValue('');
+
+  await page.getByRole('button', { name: 'Today', exact: true }).click();
+  await expect(page.locator('#today-attempts .attempt-row')).toHaveCount(2);
+  const status = await (await page.request.get(`${workspace.url}/api/ring/status`)).json();
+  const draft = status.attempts.find(attempt => attempt.bankId === 'D01' && attempt.exercise.id === 'D01');
+  expect(draft.answer).toBe('D01 draft stays');
+});
+
+test('a delayed older start cannot replace the newer selected attempt', async ({ page, workspace }) => {
+  let release;
+  let held = false;
+  const gate = new Promise(resolve => { release = resolve; });
+  await page.route('**/api/ring/start', async route => {
+    const response = await route.fetch();
+    if (route.request().postDataJSON().bankId === 'D02' && !held) {
+      held = true;
+      await gate;
+    }
+    await route.fulfill({ response });
+  });
+  try {
+    await begin(page, workspace);
+    await page.locator('#ring-answer').fill('D01 remains saved');
+    await clickAction(page, 'Save and leave');
+    await page.getByRole('button', { name: 'Library', exact: true }).click();
+    await page.getByRole('tab', { name: 'Banks' }).click();
+    const search = page.getByRole('searchbox', { name: 'Search' });
+    await search.fill('D02');
+    await page.locator('.library-item[data-library-id="D02"]').getByRole('button', { name: 'Start D02', exact: true }).click();
+    await expect.poll(() => held).toBeTruthy();
+    await search.fill('D03');
+    await page.locator('.library-item[data-library-id="D03"]').getByRole('button', { name: 'Start D03', exact: true }).click();
+    await expect(page.locator('#exercise-title')).toBeVisible();
+    const newerTitle = await page.locator('#exercise-title').innerText();
+    release();
+    await expect(page.locator('#exercise-title')).toHaveText(newerTitle);
+    expect(await page.locator('#ring-answer').inputValue()).toBe('');
+  } finally { release(); }
+});
+
+test('coach ask names the selected attempt explicitly', async ({ page, workspace }) => {
+  await begin(page, workspace);
+  const status = await (await page.request.get(`${workspace.url}/api/ring/status`)).json();
+  const attemptId = status.attempt.id;
+  let sentId = '';
+  page.on('request', request => {
+    if (request.url().endsWith('/api/assistant/ask')) sentId = request.postDataJSON().attemptId || '';
+  });
+  const question = await openCoach(page);
+  await question.fill('Explain this task briefly.');
+  await page.getByRole('button', { name: 'Ask', exact: true }).click();
+  await expect.poll(() => sentId).toBe(attemptId);
+  await expect(page.getByRole('complementary', { name: 'Coach', exact: true })).toContainText(/explain|task/i);
 });
 
 test('UX-03 recommendation reasons come from the backend and are omitted when absent', async ({ page, workspace }) => {
@@ -592,7 +799,8 @@ test('UX-04 long source is reachable without a short nested code viewport', asyn
 test('UX-05 output prediction keeps two columns above the container threshold and says Check answer', async ({ page, workspace }) => {
   await begin(page, workspace);
   await expect(page.getByRole('button', { name: 'Check answer', exact: true })).toBeVisible();
-  expect(await page.locator('.exercise-source').evaluate(node => getComputedStyle(node.parentElement).gridTemplateColumns.split(/\s+/).length)).toBe(2);
+  // Three tracks: source, divider, answer. The panes keep the two-column shape.
+  expect(await page.locator('.exercise-source').evaluate(node => getComputedStyle(node.parentElement).gridTemplateColumns.split(/\s+/).length)).toBe(3);
   const sideBySide = await page.evaluate(() => {
     const source = document.querySelector('.exercise-source').getBoundingClientRect();
     const answer = document.querySelector('.answer-field').getBoundingClientRect();
@@ -602,6 +810,45 @@ test('UX-05 output prediction keeps two columns above the container threshold an
   // Each column keeps at least the container-query minimum (>= 320px).
   expect(sideBySide.sourceWidth).toBeGreaterThanOrEqual(320);
   expect(sideBySide.answerWidth).toBeGreaterThanOrEqual(320);
+});
+
+test('the column divider resizes the panes, persists the ratio, and adjusts by keyboard', async ({ page, workspace }) => {
+  await begin(page, workspace);
+  const divider = page.locator('#column-divider');
+  await expect(divider).toBeVisible();
+  await expect(divider).toHaveAttribute('aria-valuenow', '50');
+
+  // Drag the handle left; the source pane narrows and the answer pane widens.
+  const box = await divider.boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x - 200, box.y + box.height / 2, { steps: 8 });
+  await page.mouse.up();
+  const narrowed = await page.evaluate(() => ({
+    now: document.getElementById('column-divider').getAttribute('aria-valuenow'),
+    sourceWidth: document.querySelector('.exercise-source').getBoundingClientRect().width,
+    answerWidth: document.querySelector('.answer-field').getBoundingClientRect().width,
+  }));
+  expect(Number(narrowed.now)).toBeLessThan(50);
+  expect(narrowed.sourceWidth).toBeLessThan(narrowed.answerWidth);
+
+  // The chosen ratio survives a reload.
+  await page.reload();
+  await expect(page.getByLabel('Your answer', { exact: true })).toBeVisible();
+  await expect(divider).toHaveAttribute('aria-valuenow', narrowed.now);
+
+  // Keyboard moves in steps and Home resets to fifty-fifty.
+  await divider.focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(divider).not.toHaveAttribute('aria-valuenow', narrowed.now);
+  await page.keyboard.press('Home');
+  await expect(divider).toHaveAttribute('aria-valuenow', '50');
+});
+
+test('the column divider hides when the columns stack', async ({ page, workspace }) => {
+  await begin(page, workspace);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.locator('#column-divider')).toBeHidden();
 });
 
 test('UX-05 code keeps a large editor, stacks when the container narrows, and says Check answer', async ({ page, workspace }) => {
@@ -1099,7 +1346,7 @@ test('UX-13 self-review needs an explicit choice and is never machine verified',
   expect(record.questions[0].result).toBe('partial');
 });
 
-test('UX-14 confirmation shows the four grounded facts and Try this exercise again starts fresh', async ({ page, workspace }) => {
+test('UX-14 confirmation shows the four grounded facts and Try another variant starts fresh', async ({ page, workspace }) => {
   await begin(page, workspace);
   await page.getByLabel('Your answer', { exact: true }).fill(first.expectedOutput);
   await clickAction(page, 'Check answer');
@@ -1117,8 +1364,9 @@ test('UX-14 confirmation shows the four grounded facts and Try this exercise aga
 
   // No automatic start: the completed attempt stays closed until an explicit click.
   await expect(page.getByLabel('#ring-answer')).toHaveCount(0);
-  await clickAction(page, 'Try this exercise again');
-  await expect(page.getByRole('heading', { name: first.title, exact: true })).toBeVisible();
+  await clickAction(page, 'Try another variant');
+  await expect(page.getByRole('heading', { name: second.title, exact: true })).toBeVisible();
+  await expect(page.getByRole('main')).toContainText('Variant 2 of 5');
   await expect(page.getByLabel('Your answer', { exact: true })).toHaveValue('');
   expect(await savedSessionFiles(workspace)).toHaveLength(1);
   await expect(page.getByRole('main')).not.toContainText('Practice saved');
@@ -1212,27 +1460,30 @@ test('UX-15 legacy sessions keep legacy labels and report missing evidence hones
   await expect(main).toContainText('session1-');
 });
 
-test('UX-16 Roadmap shows the current stage card, its gate, and recovers from a read failure', async ({ page, workspace }) => {
+test('UX-16 Roadmap shows the path, its gates, and recovers from a read failure', async ({ page, workspace }) => {
   await page.goto(workspace.url);
   await clickAction(page, 'Roadmap');
   const main = page.getByRole('main');
   await expect(page.getByRole('heading', { name: 'Roadmap', exact: true })).toBeVisible();
-  await expect(main).toContainText('Stage 0');
   await expect(main).toContainText('Starting point');
   await expect(main).toContainText('Anchors: D01-D05');
   await expect(main).toContainText('One honest baseline across C++, Linux, DSA, debugging, and project defense');
   await expect(main).toContainText("Stage 0's gate is not evaluated until C01.1 has a passing entry.");
-  await expect(main).toContainText('Readiness needs review. Compare your recorded work with the requirements below.');
+  await expect(main).toContainText('Readiness needs review. Compare your recorded work with the requirements above.');
+  // Every stage is a node on one path; only the current one is expanded.
+  await expect(page.locator('.stage-node')).toHaveCount(10);
+  await expect(page.locator('.stage-node--current')).toHaveCount(1);
+  await expect(page.locator('.stage-node--current')).toContainText('Current stage');
+  await expect(page.locator('.stage-node--current .anchor-row')).toHaveCount(5);
+  await expect(main).toContainText('Stages are route order, not permission');
   const text = await main.innerText();
   expect(text).toContain('solid');
   expect(text).toContain('independent review');
   expect(text).not.toMatch(/streak/i);
   expect(text).not.toMatch(/on track|mastered|\d+\s*%/i);
-  // Later stages stay compact, and keep their state plus default status labels.
-  expect(await page.locator('.stage-row').count()).toBeGreaterThanOrEqual(8);
-  expect(await page.locator('.stage-row[open]').count()).toBe(0);
   await expect(main).toContainText('Up next');
-  await expect(main).toContainText('Locked');
+  await expect(main).toContainText('Later');
+  await expect(main).not.toContainText('Locked');
   await expect(main).toContainText('Optional');
   await expect(main).toContainText('Deferred');
   await expect(main).not.toContainText('Completed');
@@ -1372,15 +1623,14 @@ test('UX-19 narrow widths, 200% zoom, and reduced motion hold up', async ({ page
   await clickAction(page, 'Coach');
   await noPageOverflow(page);
 
-  // Typography: code at 14-14.5px/1.55, timers in tabular numerals, and no
-  // all-caps eyebrow labels.
+  // Typography: code at 16px/1.6 (raised from 14.5px/1.55 in the October 2026
+  // legibility pass), timers in tabular numerals, and no all-caps eyebrow labels.
   const code = await page.locator('.exercise-code').evaluate(node => {
     const style = getComputedStyle(node);
     return { size: parseFloat(style.fontSize), lineHeight: parseFloat(style.lineHeight) / parseFloat(style.fontSize) };
   });
-  expect(code.size).toBeGreaterThanOrEqual(14);
-  expect(code.size).toBeLessThanOrEqual(14.5);
-  expect(code.lineHeight).toBeCloseTo(1.55, 1);
+  expect(code.size).toBe(16);
+  expect(code.lineHeight).toBeCloseTo(1.6, 1);
   const timerStyle = await page.locator('#ring-timer-value').evaluate(node => getComputedStyle(node).fontVariantNumeric);
   expect(timerStyle).toContain('tabular-nums');
   const upper = await page.evaluate(() => Array.from(document.querySelectorAll('main *')).filter((node) => getComputedStyle(node).textTransform === 'uppercase').length);
@@ -1410,7 +1660,7 @@ test('UX-19 narrow widths, 200% zoom, and reduced motion hold up', async ({ page
 });
 
 test('UX-22 Reset to starter replaces only the answer, clears the verdict, and survives autosave', async ({ page, workspace }) => {
-  const starter = JSON.parse(fs.readFileSync(path.join(repo, 'practice/exercises.json'), 'utf8')).exercises.find(e => e.id === 'D02').starter;
+  const starter = debugExercise.starter;
   await startBankRow(page, workspace, 'D02');
   await page.goto(workspace.url);
   const answer = page.getByLabel('Your code', { exact: true });
@@ -1510,7 +1760,7 @@ test('closing the coach leaves no fixed ghost with or without reduced motion', a
     await page.waitForTimeout(400);
     expect(await page.locator('.rail--leaving').count()).toBe(0);
     await page.evaluate(() => window.scrollTo(0, 400));
-    expect(await page.getByText('A little practice, done well.').count()).toBe(1);
+    expect(await page.getByText('A little practice, done well.').count()).toBe(0);
     await page.screenshot({ path: testInfo.outputPath(`coach-closed-${motion}.png`) });
   }
 });
@@ -1536,3 +1786,443 @@ test('exercise source is syntax highlighted and stays inert', async ({ page, wor
   expect(await code.locator('img, script').count()).toBe(0);
   await page.screenshot({ path: testInfo.outputPath('highlighted-source.png') });
 });
+
+// ---------------------------------------------------------------------------
+// Workspace refinement 2: open practice, library, path, themes
+// ---------------------------------------------------------------------------
+
+test('skip link jumps past the navigation and the attempt title opens the workspace', async ({ page, workspace }) => {
+  await page.goto(workspace.url);
+  await expect(page.locator('.skip-link')).not.toBeInViewport();
+
+  await page.keyboard.press('Tab');
+  const skip = page.locator('.skip-link');
+  await expect(skip).toBeFocused();
+  const box = await skip.boundingBox();
+  expect(box.y).toBeGreaterThanOrEqual(0);
+
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#view-root')).toBeFocused();
+
+  await page.getByRole('button', { name: 'Start practice', exact: true }).click();
+  await page.getByLabel('Your answer', { exact: true }).fill('title click draft');
+  await clickAction(page, 'Save and leave');
+  await expect(page.getByRole('button', { name: 'Resume practice', exact: true })).toBeVisible();
+
+  const title = await page.locator('.attempt-row__title').first().textContent();
+  await page.getByRole('button', { name: `Open ${title}`, exact: true }).click();
+  await expect(page.locator('.exercise-columns')).toBeVisible();
+  await expect(page.locator('.attempt-row__title')).toHaveCount(0);
+});
+
+test('source pane shows a line-number gutter aligned with the code', async ({ page, workspace }) => {
+  await begin(page, workspace);
+  await page.waitForSelector('.exercise-code');
+
+  const gutter = page.locator('.exercise-source__gutter');
+  await expect(gutter).toBeVisible();
+  const lines = await gutter.evaluate((node) => node.textContent.split('\n').length);
+  const code = await page.locator('.exercise-code').evaluate((node) => node.textContent.split('\n').length);
+  expect(lines).toBe(code);
+  await expect(gutter).toHaveAttribute('aria-hidden', 'true');
+
+  // The gutter is an element beside the code pane, so alignment is read from
+  // the rendered rows, not the box tops.
+  const metrics = await page.evaluate(() => {
+    const first = document.querySelector('.exercise-source__gutter');
+    const pane = document.querySelector('.exercise-code');
+    const gutterStyle = getComputedStyle(first);
+    const codeStyle = getComputedStyle(pane);
+    const gutterRect = first.getBoundingClientRect();
+    const codeRect = pane.getBoundingClientRect();
+    return {
+      fontMatches: gutterStyle.fontSize === codeStyle.fontSize
+        && gutterStyle.lineHeight === codeStyle.lineHeight
+        && gutterStyle.fontFamily === codeStyle.fontFamily,
+      verticalOffset: Math.abs(gutterRect.top - codeRect.top)
+        + Math.abs(gutterRect.height - codeRect.height),
+    };
+  });
+  expect(metrics.fontMatches).toBe(true);
+  expect(metrics.verticalOffset).toBeLessThanOrEqual(2);
+});
+
+test('workspace action row stays reachable above the fold on a tall answer', async ({ page, workspace }) => {
+  await begin(page, workspace);
+  await page.waitForSelector('.action-row');
+
+  const row = page.locator('.exercise-layout .action-row');
+  await expect(row).toHaveCSS('position', 'sticky');
+  await page.getByLabel('Your answer', { exact: true }).fill('short answer');
+  await page.locator('.exercise-code').scrollIntoViewIfNeeded();
+  const box = await row.boundingBox();
+  const viewport = page.viewportSize();
+  expect(box.y).toBeLessThanOrEqual(viewport.height);
+  expect(box.y + box.height).toBeGreaterThan(viewport.height - 200);
+});
+
+test('cards stay square while controls keep their radius', async ({ page, workspace }) => {
+  await page.goto(workspace.url);
+  await page.getByRole('button', { name: 'Library', exact: true }).click();
+  await page.locator('.library-tab', { hasText: 'Timed review' }).click();
+  await page.waitForSelector('.review-panel');
+
+  const radii = await page.evaluate(() => {
+    const radius = (selector) => {
+      const el = document.querySelector(selector);
+      return el ? getComputedStyle(el).borderTopLeftRadius : 'missing';
+    };
+    return {
+      panel: radius('.review-panel'),
+      innerCard: radius('.review-panel .card'),
+      button: radius('.review-panel .button'),
+      tab: radius('.library-tab'),
+    };
+  });
+  expect(radii.panel).toBe('0px');
+  expect(radii.innerCard).toBe('0px');
+  expect(radii.button).toBe('6px');
+  expect(radii.tab).toBe('6px');
+});
+
+test('OP-08 Today lists every open attempt, keeps one primary action, and never blocks the next exercise', async ({ page, workspace }) => {
+  await page.goto(workspace.url);
+  await clickAction(page, 'Start practice');
+  await page.getByLabel('Your answer', { exact: true }).fill('first attempt draft');
+  await clickAction(page, 'Save and leave');
+
+  const started = await (await page.request.post(`${workspace.url}/api/ring/start`, { data: { bankId: 'D02', mode: 'practice' } })).json();
+  expect(started.ok).toBe(true);
+  await page.request.post(`${workspace.url}/api/ring/save`, { data: { attemptId: started.attempt.id, paused: true } });
+  await page.reload();
+
+  await expect(page.locator('#today-attempts .attempt-row')).toHaveCount(2);
+  await expect(page.getByRole('main')).toContainText('In progress');
+  // The focused attempt carries the single primary action on the screen.
+  await expect(page.locator('.button--primary')).toHaveCount(1);
+  await expect(page.locator('.attempt-row .button--primary')).toHaveCount(1);
+  // Choosing another exercise is offered even while work is open.
+  await expect(page.getByRole('button', { name: 'Start practice', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Browse the library', exact: true })).toBeVisible();
+
+  // The inline discard confirmation states the cost before anything is removed.
+  await page.locator('.attempt-row').first().getByRole('button', { name: /^Discard/ }).click();
+  await expect(page.getByRole('main')).toContainText('Discard this attempt? No record is written.');
+  await page.getByRole('button', { name: 'Keep it', exact: true }).click();
+  const status = await (await page.request.get(`${workspace.url}/api/ring/status`)).json();
+  expect(status.attempts).toHaveLength(2);
+
+  // Confirming discards exactly one attempt and records nothing.
+  const before = fs.readdirSync(path.join(workspace.root, 'Review sessions')).filter(name => /^session.*\.json$/.test(name)).length;
+  await page.locator('.attempt-row').first().getByRole('button', { name: /^Discard/ }).click();
+  await page.locator('.confirm-inline').getByRole('button', { name: 'Discard', exact: true }).click();
+  await expect(page.locator('#today-attempts .attempt-row')).toHaveCount(1);
+  const after = fs.readdirSync(path.join(workspace.root, 'Review sessions')).filter(name => /^session.*\.json$/.test(name)).length;
+  expect(after).toBe(before);
+  expect(reviewLog(workspace)).not.toContain('attempt-id=');
+});
+
+test('OP-19 discarding an unrelated attempt keeps the running coach reply pending', async ({ page, workspace }) => {
+  // Two paused attempts; the newest one is selected. A slow question asked from
+  // Today belongs to that one, so discarding the other must not touch its poll.
+  const older = (await (await page.request.post(`${workspace.url}/api/ring/start`, { data: { bankId: 'D01', mode: 'practice' } })).json()).attempt;
+  await page.request.post(`${workspace.url}/api/ring/save`, { data: { attemptId: older.id, paused: true } });
+  const newer = (await (await page.request.post(`${workspace.url}/api/ring/start`, { data: { bankId: 'D02', mode: 'practice' } })).json()).attempt;
+  await page.request.post(`${workspace.url}/api/ring/save`, { data: { attemptId: newer.id, paused: true } });
+
+  await page.goto(workspace.url);
+  await expect(page.locator('#today-attempts .attempt-row')).toHaveCount(2);
+  const question = await openCoach(page);
+  await question.fill('__slow__ What does a reference bind to?');
+  await page.getByRole('button', { name: 'Ask', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Cancel response', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Close coach', exact: true }).click();
+  await expect(page.locator('#coach-status')).toContainText('Answering');
+
+  await page.locator(`.attempt-row[data-attempt-id="${older.id}"]`).getByRole('button', { name: /^Discard/ }).first().click();
+  await page.locator('.confirm-inline').getByRole('button', { name: 'Discard', exact: true }).click();
+  await expect(page.locator('#today-attempts .attempt-row')).toHaveCount(1);
+  // The unrelated job is neither cancelled nor detached: the marker survives
+  // until the reply lands, and Ask comes back on its own.
+  await expect(page.locator('#coach-status')).toContainText('Answering');
+  await openCoach(page);
+  await expect(page.getByRole('button', { name: 'Ask', exact: true })).toBeEnabled({ timeout: 10000 });
+  await expect(page.locator('#rail-transcript')).toContainText('RAII ties cleanup', { timeout: 10000 });
+});
+
+test('OP-20 a refused discard leaves the running coach job and rail untouched', async ({ page, workspace }) => {
+  const started = (await (await page.request.post(`${workspace.url}/api/ring/start`, { data: { bankId: 'D01', mode: 'practice' } })).json()).attempt;
+  await page.request.post(`${workspace.url}/api/ring/save`, { data: { attemptId: started.id, paused: true } });
+
+  await page.goto(workspace.url);
+  await expect(page.locator('#today-attempts .attempt-row')).toHaveCount(1);
+  const question = await openCoach(page);
+  await question.fill('__slow__ What does a reference bind to?');
+  await page.getByRole('button', { name: 'Ask', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Cancel response', exact: true })).toBeVisible();
+
+  // A discard the server refuses changes nothing, so nothing in the page may be
+  // abandoned for it.
+  await page.route('**/api/ring/discard', route => route.fulfill({ json: { ok: false, error: 'there is no open attempt with that id' } }));
+  await page.locator('.attempt-row').getByRole('button', { name: /^Discard/ }).first().click();
+  await page.locator('.confirm-inline').getByRole('button', { name: 'Discard', exact: true }).click();
+  await expect(page.locator('.toast')).toContainText('there is no open attempt with that id');
+  await expect(page.locator('#today-attempts .attempt-row')).toHaveCount(1);
+  await expect(page.locator('#rail-transcript')).toContainText('Coach is answering');
+  await expect(page.getByRole('button', { name: 'Cancel response', exact: true })).toBeVisible();
+
+  // The poll survived the refusal: the reply still lands and Ask returns.
+  await expect(page.locator('#rail-transcript')).toContainText('RAII ties cleanup', { timeout: 10000 });
+  await expect(page.getByRole('button', { name: 'Ask', exact: true })).toBeEnabled();
+});
+
+test('OP-21 discarding the attempt that owns the reply clears the pending rail', async ({ page, workspace }) => {
+  const started = (await (await page.request.post(`${workspace.url}/api/ring/start`, { data: { bankId: 'D01', mode: 'practice' } })).json()).attempt;
+  await page.request.post(`${workspace.url}/api/ring/save`, { data: { attemptId: started.id, paused: true } });
+
+  await page.goto(workspace.url);
+  await expect(page.locator('#today-attempts .attempt-row')).toHaveCount(1);
+  const question = await openCoach(page);
+  await question.fill('__slow__ What does a reference bind to?');
+  await page.getByRole('button', { name: 'Ask', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Cancel response', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Close coach', exact: true }).click();
+  await expect(page.locator('#coach-status')).toContainText('Answering');
+
+  // The server cancels the job of a discarded attempt, so its reply can never
+  // land. The page must leave the pending state instead of waiting forever.
+  await page.locator('.attempt-row').getByRole('button', { name: /^Discard/ }).first().click();
+  await page.locator('.confirm-inline').getByRole('button', { name: 'Discard', exact: true }).click();
+  await expect(page.locator('#today-attempts .attempt-row')).toHaveCount(0);
+  await expect(page.locator('#coach-status')).toBeHidden();
+  await openCoach(page);
+  await expect(page.getByRole('button', { name: 'Ask', exact: true })).toBeEnabled();
+
+  // No late reply from the discarded attempt reaches the transcript.
+  await expect.poll(async () => (await (await page.request.get(`${workspace.url}/api/assistant/job`)).json()).state, { timeout: 10000 }).not.toBe('running');
+  await page.waitForTimeout(1200);
+  await expect(page.locator('#rail-transcript')).not.toContainText('RAII ties cleanup');
+  await expect(page.getByRole('button', { name: 'Ask', exact: true })).toBeEnabled();
+});
+
+test('OP-09 the library lists problems, banks, and lessons with honest counts', async ({ page, workspace }) => {
+  await page.goto(workspace.url);
+  await page.getByRole('button', { name: 'Library', exact: true }).click();
+  const main = page.getByRole('main');
+
+  await expect(main).toContainText('150 problems');
+  await expect(page.locator('#library-count')).toContainText('150 entries');
+  await expect(page.locator('.library-item[data-library-kind="problem"]')).toHaveCount(150);
+  await expect(main).toContainText('Two Sum');
+
+  await page.fill('#library-search', 'two sum');
+  await expect(page.locator('.library-item[data-library-kind="problem"]')).toHaveCount(1);
+  await expect(page.locator('#library-count')).toContainText('1 entry');
+  await page.fill('#library-search', 'zzz-no-such-problem');
+  await expect(page.locator('#library-count')).toContainText('No matches');
+  await expect(main).toContainText('No problems match this search.');
+  await page.fill('#library-search', '');
+
+  // Bank rows exceed the render cap, and the cap is stated.
+  await page.getByRole('tab', { name: 'Banks' }).click();
+  await expect(page.locator('#library-count')).toContainText('Showing the first 200');
+  await page.selectOption('#library-status', 'deferred');
+  await expect(page.locator('.library-item[data-library-kind="bank"]')).toHaveCount(30);
+  await expect(main).toContainText('Opt-in practice. The default route does not select these.');
+  await expect(page.locator('.status-chip--deferred').first()).toBeVisible();
+
+  // Lessons carry their rungs and the matching bank status.
+  await page.getByRole('tab', { name: 'Lessons' }).click();
+  await expect(page.locator('.library-item[data-library-kind="lesson"]')).toHaveCount(12);
+  await expect(main).toContainText('C01');
+  await expect(main).toContainText('C01.1');
+
+  // Any row can start practice directly from the library.
+  await page.locator('.library-item[data-library-id="C01"]').getByRole('button', { name: 'Start C01' }).click();
+  await expect(page.getByLabel('Your answer', { exact: true })).toBeVisible();
+  const status = await (await page.request.get(`${workspace.url}/api/ring/status`)).json();
+  expect(status.attempt.bankId).toBe('C01');
+});
+
+test('OP-11 a later stage still starts practice from the roadmap path', async ({ page, workspace }) => {
+  await page.goto(workspace.url);
+  await page.getByRole('button', { name: 'Roadmap', exact: true }).click();
+  const stageTwo = page.locator('.stage-node[data-stage="2"]');
+  await expect(stageTwo).toContainText('Later');
+  await stageTwo.locator('summary').first().click();
+  await stageTwo.getByRole('button', { name: /^Start L0/ }).first().click();
+  await expect(page.getByLabel('Your answer', { exact: true })).toBeVisible();
+  const status = await (await page.request.get(`${workspace.url}/api/ring/status`)).json();
+  expect(status.attempt.bankId).toBe('L01');
+});
+
+test('OP-12 the theme follows the system, cycles, and persists', async ({ page, workspace }) => {
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.goto(workspace.url);
+  const toggle = page.getByRole('button', { name: /^Theme:/ });
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await expect(toggle).toContainText('Theme: System');
+
+  await toggle.click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+  await expect(toggle).toContainText('Theme: Light');
+  await page.reload();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+  await expect(toggle).toContainText('Theme: Light');
+
+  await toggle.click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await toggle.click();
+  await expect(toggle).toContainText('Theme: System');
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+
+  // While the choice is system, a preference change re-resolves immediately.
+  await page.emulateMedia({ colorScheme: 'light' });
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+});
+
+test('OP-17 an explicit selection drives a timed review', async ({ page, workspace }) => {
+  await page.goto(workspace.url);
+  await page.getByRole('button', { name: 'Library', exact: true }).click();
+  await page.fill('#library-search', 'two sum');
+  await page.locator('.library-item[data-library-kind="problem"]').first().getByRole('button', { name: 'Add to review' }).click();
+  await page.getByRole('tab', { name: 'Timed review' }).click();
+  await expect(page.locator('#review-selected')).toContainText('Two Sum');
+  await expect(page.getByRole('main')).toContainText('Your selection replaces difficulty and question count');
+  await expect(page.locator('#difficultyFilter')).toBeDisabled();
+  await expect(page.locator('#countPreset')).toBeDisabled();
+  await page.getByRole('button', { name: 'Clear selection' }).click();
+  await expect(page.locator('#difficultyFilter')).toBeEnabled();
+  await page.getByRole('tab', { name: 'Problems' }).click();
+  await page.fill('#library-search', 'two sum');
+  await page.locator('.library-item[data-library-kind="problem"]').first().getByRole('button', { name: 'Add to review' }).click();
+  await page.getByRole('tab', { name: 'Timed review' }).click();
+  const generated = page.waitForResponse((response) =>
+    response.url().includes('/api/generate-test') && response.request().method() === 'POST');
+  await page.getByRole('button', { name: 'Start review test', exact: true }).click();
+  const response = await generated;
+  const sent = response.request().postDataJSON();
+  const body = await response.json();
+  // The explicit selection, not the random-by-category path, must drive it.
+  expect(sent.slugs).toHaveLength(1);
+  expect(sent.questionCount).toBe(1);
+  expect(body.config.modeName).toBe('Coached');
+  expect(body.config.questionCount).toBe(1);
+  expect(body.config.difficultyFilter).toBe('Mixed');
+  expect(body.questions.map((question) => question.slug)).toEqual(sent.slugs);
+  await expect(page.getByRole('button', { name: 'End test', exact: true })).toBeVisible();
+  await expect(page.getByRole('main')).toContainText('Two Sum');
+});
+
+test('library search and difficulty filters do not leak into another tab', async ({ page, workspace }) => {
+  await page.goto(workspace.url);
+  await page.getByRole('button', { name: 'Library', exact: true }).click();
+  await page.getByRole('searchbox', { name: 'Search' }).fill('two sum');
+  await page.getByLabel('Difficulty', { exact: true }).selectOption('Easy');
+  await page.getByRole('tab', { name: 'Banks' }).click();
+  await expect(page.getByRole('searchbox', { name: 'Search' })).toHaveValue('');
+  await expect(page.getByLabel('Difficulty', { exact: true })).toHaveValue('All');
+  await expect(page.locator('#library-count')).not.toContainText('No matches');
+  await page.getByRole('tab', { name: 'Problems' }).click();
+  await expect(page.getByRole('searchbox', { name: 'Search' })).toHaveValue('');
+  await expect(page.getByLabel('Difficulty', { exact: true })).toHaveValue('All');
+});
+
+test('new navigation and library controls keep contrast and reflow in both themes', async ({ page, workspace }) => {
+  for (const theme of ['light', 'dark']) {
+    await page.goto(workspace.url);
+    await page.evaluate(value => localStorage.setItem('dojo-theme', value), theme);
+    await page.reload();
+    await page.setViewportSize({ width: 320, height: 780 });
+    await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+    const checkContrast = async locator => locator.evaluate(element => {
+      const luminance = rgb => {
+        const c = rgb.match(/[\d.]+/g).slice(0, 3).map(Number).map(v => v / 255)
+          .map(v => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4);
+        return c[0] * .2126 + c[1] * .7152 + c[2] * .0722;
+      };
+      const fg = getComputedStyle(element).color;
+      let node = element;
+      let bg = 'rgba(0, 0, 0, 0)';
+      while (node && (bg === 'rgba(0, 0, 0, 0)' || bg === 'transparent')) {
+        bg = getComputedStyle(node).backgroundColor;
+        if (bg === 'rgba(0, 0, 0, 0)' || bg === 'transparent') node = node.parentElement;
+      }
+      const a = luminance(fg), b = luminance(bg);
+      return (Math.max(a, b) + .05) / (Math.min(a, b) + .05);
+    });
+    const today = page.getByRole('button', { name: 'Today', exact: true });
+    expect(await checkContrast(today)).toBeGreaterThanOrEqual(4.5);
+    await today.hover();
+    expect(await checkContrast(today)).toBeGreaterThanOrEqual(4.5);
+    await today.focus();
+    expect(await checkContrast(today)).toBeGreaterThanOrEqual(4.5);
+    await page.getByRole('button', { name: 'Library', exact: true }).click();
+    const tab = page.getByRole('tab', { name: 'Banks' });
+    await tab.click();
+    expect(await checkContrast(tab)).toBeGreaterThanOrEqual(4.5);
+    await tab.hover();
+    expect(await checkContrast(tab)).toBeGreaterThanOrEqual(4.5);
+    await tab.focus();
+    expect(await checkContrast(tab)).toBeGreaterThanOrEqual(4.5);
+    await expect(page.locator('#library-panel')).toHaveAttribute('aria-labelledby', 'library-tab-banks');
+    await tab.press('ArrowLeft');
+    await expect(page.getByRole('tab', { name: 'Problems' })).toHaveAttribute('aria-selected', 'true');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy();
+  }
+});
+
+// A learner searches the library, chooses a problem, then returns to an
+// exercise. Read computed control colours in each interactive state, not only
+// palette tokens, so a dark-only hover rule in light mode cannot pass unnoticed.
+for (const theme of ['light', 'dark']) {
+  test(`${theme} controls retain contrast and every new view reflows`, async ({ page, workspace }, testInfo) => {
+    await page.emulateMedia({ colorScheme: theme });
+    await page.goto(workspace.url);
+    await expect(page.locator('.app-shell')).toHaveAttribute('data-workspace-ready', 'true');
+    await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+
+    const assertControlContrast = async (control) => {
+      const measure = () => control.evaluate(element => {
+        const style = getComputedStyle(element);
+        return { text: style.color, background: style.backgroundColor, border: style.borderTopColor, outline: style.outlineColor };
+      });
+      let colors = await measure();
+      expect(contrastRatio(colors.text, colors.background)).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(colors.border, colors.background)).toBeGreaterThanOrEqual(3);
+      await control.hover();
+      colors = await measure();
+      expect(contrastRatio(colors.text, colors.background)).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(colors.border, colors.background)).toBeGreaterThanOrEqual(3);
+      await control.focus();
+      colors = await measure();
+      expect(contrastRatio(colors.text, colors.background)).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(colors.border, colors.background)).toBeGreaterThanOrEqual(3);
+    };
+
+    await page.getByRole('button', { name: 'Library', exact: true }).click();
+    await assertControlContrast(page.getByRole('searchbox', { name: 'Search', exact: true }));
+    // The select rides the shared control-shell; the shell is the visible control.
+    await assertControlContrast(page.locator('.control-shell:has(#library-difficulty)'));
+    await assertControlContrast(page.locator('[data-library-id="two-integer-sum"]').getByRole('button', { name: 'Add to review', exact: true }));
+
+    for (const width of [320, 390, 640]) {
+      await page.setViewportSize({ width, height: 900 });
+      await noPageOverflow(page);
+      await page.getByRole('button', { name: 'Roadmap', exact: true }).click();
+      await noPageOverflow(page);
+      await page.getByRole('button', { name: 'Today', exact: true }).click();
+      await noPageOverflow(page);
+      await page.getByRole('button', { name: 'Library', exact: true }).click();
+    }
+    await page.screenshot({ path: testInfo.outputPath(`library-${theme}-reflow.png`) });
+    await page.getByRole('button', { name: 'Today', exact: true }).click();
+    await page.getByRole('button', { name: 'Start practice', exact: true }).click();
+    await assertControlContrast(page.getByLabel('Your answer', { exact: true }));
+    await noPageOverflow(page);
+    await page.getByRole('button', { name: 'Coach', exact: true }).click();
+    await assertControlContrast(page.getByLabel('Ask the coach', { exact: true }));
+    await noPageOverflow(page);
+    await page.screenshot({ path: testInfo.outputPath(`coach-${theme}-reflow.png`) });
+  });
+}

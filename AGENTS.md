@@ -9,11 +9,13 @@ Personal practice repo. It contains NeetCode submissions, a local reviewer app, 
 | `Data Structures & Algorithms/<slug>/submission-<n>.cpp` | Submissions, synced from NeetCode. Never hand-edit synced files. |
 | `src/`, `web/`, `resources/`, `CMakeLists.txt` | The reviewer app: Qt6 shell plus a local web UI. |
 | `Review sessions/*.json` | Machine record of timed sessions. Source of truth for time and results. |
+| `Review sessions/.attempts.json` | Open practice attempts: one file, any number of unfinished attempts. Runtime state, ignored by git. |
 | `Review sessions/.server.json` | Runtime state of a running app instance (pid, port, url). Ignored by git. |
+| `Review sessions/.active-attempt.json` | The pre-multi-attempt single slot. Read once for migration, then ignored. Ignored by git. |
 | `practice/goals.md` | Dated practice targets. Public on purpose. |
 | `practice/roadmap.md` | Current stage, readiness gates, review windows, and progression rules. |
 | `practice/policy.md` | Learn, Practice, and Mock interview modes, assistance recording, and what counts as an independent attempt. |
-| `practice/exercises.json`, `practice/exercises/` | Complete diagnostic tasks and trusted judge fixtures; expected answers stay private until a check or reveal. |
+| `practice/exercises.json`, `practice/exercises/` | Curated diagnostic, C++ core, blank-file, and Linux modules with ordered variants and trusted judge fixtures; expected answers stay private until a check or reveal. |
 | `practice/log.md` | Append-only session journal. Coach writes it on "log things". |
 | `practice/review-log.md` | Append-only evidence for spaced reviews and status changes. |
 | `practice/cs-bank.md` | Active raw C++/Linux bank with status: `new`, `drilling`, `solid`. |
@@ -69,7 +71,7 @@ npm ci && npm test                                # HTTP contracts and Playwrigh
 - A rung is passed on its own evidence, logged with its own rung ID, and tracked independently. A rung with no passing entry is unmeasured.
 - A lesson's lowest rung stays deliberately below the language where the concept warrants it, so the entry point is reachable.
 - Quizzes reuse due reviews and weak items before new material.
-- Log lesson attempts in `practice/review-log.md` with Mode explain unless the pass condition names code or debug. A rung-carrying row also needs a `Rung:` line, and an entry without one is incomplete.
+- Log lesson attempts in `practice/review-log.md` with Mode explain unless the pass condition names code or debug. A rung-carrying row also needs a `Rung:` line, and an entry without one is incomplete. A curated row also needs an `Exercise:` line naming the variant; entries written before variant pools existed are exempt and count as the first variant.
 - Guided quiz help never counts as independent.
 - Fence tag states how a lesson code block must behave, and `scripts/verify_lessons.py` enforces it.
 
@@ -83,7 +85,7 @@ npm ci && npm test                                # HTTP contracts and Playwrigh
 - `practice/review-log.md` is append-only. Do not rewrite old entries to make current status look better.
 - Mark a bank row `solid` only when its review history meets the roadmap rule.
 - Exercise checks distinguish machine-verified output/code results from explicit explanation self-review.
-- Saving and leaving preserves a draft without creating a result; an active or paused attempt cannot be replaced by starting another.
+- Saving and leaving preserves a draft without creating a result. Any number of attempts can be open at once; starting another never replaces, closes, or rewrites an existing one, and the only removal is an explicit `Discard`, which writes no result.
 - Assistant requests must not block the HTTP/GUI event loop; cancellation affects only the app's owned process.
 - Run executable-code checks only for trusted local practice, not untrusted remote submissions; the judge is not a sandbox.
 - UI/backend interface and focused-flow requirements live in `docs/workspace-ux-contract.md`.

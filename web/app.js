@@ -26,6 +26,21 @@
     try { localStorage.setItem('dojo-coach-draft', value); } catch { /* Optional browser storage. */ }
   }
 
+  // Source/answer split ratio for the workspace columns. Null means the learner
+  // has never moved the divider, so the layout keeps its fifty-fifty default.
+  const SOURCE_RATIO_KEY = 'dojo-source-ratio';
+  const SOURCE_RATIO_MIN = 0.3;
+  const SOURCE_RATIO_MAX = 0.7;
+
+  function storedSourceRatio() {
+    const raw = Number(storedValue(SOURCE_RATIO_KEY, ''));
+    return Number.isFinite(raw) && raw >= SOURCE_RATIO_MIN && raw <= SOURCE_RATIO_MAX ? raw : null;
+  }
+
+  function rememberSourceRatio(value) {
+    try { localStorage.setItem(SOURCE_RATIO_KEY, value.toFixed(4)); } catch { /* Storage is optional. */ }
+  }
+
   function addMessage(message) {
     state.rail.transcript.push({ ...message, scope: state.ring?.id || null });
     rememberConversation();
@@ -62,12 +77,21 @@
     roadmapMeta: null,
     ring: null,
     ringUi: freshRingUi(),
+    attempts: [],
+    attemptsError: '',
+    focusedAttemptId: '',
+    pendingDiscard: '',
+    theme: { choice: 'system' },
+    libraryData: null,
+    library: { tab: 'problems', search: '', bank: 'All', difficulty: 'All', status: 'All', selected: [] },
     // The coach starts closed on every fresh load, desktop included.
     rail: {
       collapsed: true,
       pending: false,
       purpose: '',
       jobId: null,
+      // The attempt the running job belongs to, empty for a free-form ask.
+      jobAttemptId: '',
       confirmingReveal: false,
       justSubmitted: false,
       draft: storedValue('dojo-coach-draft', ''),
@@ -179,6 +203,52 @@
     const mins = Math.floor(safe / 60);
     const secs = safe % 60;
     return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Theme
+  // ---------------------------------------------------------------------------
+
+  const THEME_KEY = 'dojo-theme';
+  const THEME_CHOICES = ['system', 'light', 'dark'];
+  const THEME_LABELS = { system: 'System', light: 'Light', dark: 'Dark' };
+
+  function storedThemeChoice() {
+    const value = storedValue(THEME_KEY, 'system');
+    return THEME_CHOICES.includes(value) ? value : 'system';
+  }
+
+  function resolveTheme(choice) {
+    if (choice === 'light' || choice === 'dark') return choice;
+    return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  }
+
+  function themeButtonLabel(choice) {
+    return `Theme: ${THEME_LABELS[choice] || 'System'}`;
+  }
+
+  // The document always carries a resolved light|dark attribute; "system" is a
+  // stored choice, never an attribute value.
+  function applyTheme() {
+    const choice = state.theme.choice;
+    const resolved = resolveTheme(choice);
+    const root = document.documentElement;
+    root.dataset.theme = resolved;
+    root.dataset.themeChoice = choice;
+    root.style.colorScheme = resolved;
+    const button = document.getElementById('theme-toggle');
+    if (button) {
+      button.textContent = themeButtonLabel(choice);
+      button.dataset.themeChoice = choice;
+      button.setAttribute('aria-label', `${themeButtonLabel(choice)}. Switch theme.`);
+    }
+  }
+
+  function cycleTheme() {
+    const next = THEME_CHOICES[(THEME_CHOICES.indexOf(state.theme.choice) + 1) % THEME_CHOICES.length];
+    state.theme.choice = next;
+    try { localStorage.setItem(THEME_KEY, next); } catch { /* Storage is optional. */ }
+    applyTheme();
   }
 
   function formatElapsed(seconds) {
@@ -297,6 +367,7 @@
       assistantAsk: ['/api/assistant/ask', 'POST'],
       ringSave: ['/api/ring/save', 'POST'],
       ringCheck: ['/api/ring/check', 'POST'],
+      ringDiscard: ['/api/ring/discard', 'POST'],
       assistantJob: ['/api/assistant/job', 'GET'],
       assistantCancel: ['/api/assistant/cancel', 'POST'],
     };
@@ -348,6 +419,8 @@
       remainingSeconds: Number(raw.remainingSeconds ?? 0),
       elapsedSeconds: Number(raw.elapsedSeconds ?? 0),
       feedback: raw.feedback || null,
+      running: raw.running === undefined ? !Boolean(raw.paused) : Boolean(raw.running),
+      closing: Boolean(raw.closing),
     };
   }
 
@@ -525,6 +598,7 @@
     const request = ringSaveChain.then(() => safeCallBridge('ringSave', payload));
     ringSaveChain = request.then(() => undefined, () => undefined);
     const response = await request;
+    const stillSelected = state.ring?.id === attemptId;
     if (response?.attempt && state.ring?.id === attemptId) {
       const current = state.ring;
       state.ring = normalizeAttempt(response.attempt);
@@ -538,6 +612,7 @@
         }
       }
     }
+    if (!stillSelected) return Boolean(response?.ok);
     if (!response?.ok) {
       setSaveState('failed');
       showToast(response?.error || 'Could not save your draft. Try again.', 'error');
@@ -554,7 +629,11 @@
   function renderNavState() {
     document.querySelectorAll('.main-nav [data-action]').forEach((button) => {
       const view = button.dataset.view || (button.dataset.action === 'open-history' ? 'history' : '');
-      if (view && view === state.currentView) button.setAttribute('aria-current', 'page');
+      const target = view === 'today' ? 'setup' : view;
+      const current = button.dataset.action === 'open-history'
+        ? state.currentView === 'history'
+        : target === state.currentView;
+      if (current) button.setAttribute('aria-current', 'page');
       else button.removeAttribute('aria-current');
     });
   }
@@ -574,7 +653,7 @@
     if (state.currentView === 'test') { document.title = `${state.currentTest?.config?.modeName || 'Review'} · dojo`; return; }
     if (state.currentView === 'results') { document.title = `Mark the session${suffix}`; return; }
     if (state.currentView === 'roadmap') { document.title = `Roadmap${suffix}`; return; }
-    if (state.currentView === 'custom') { document.title = `Custom review${suffix}`; return; }
+    if (state.currentView === 'library' || state.currentView === 'custom') { document.title = `Library${suffix}`; return; }
     if (state.currentView === 'history') { document.title = `History${suffix}`; return; }
     document.title = `Today${suffix}`;
   }
@@ -760,15 +839,123 @@
     return `${formatDuration(seconds)} remaining`;
   }
 
+  // A row's Resume action points at the draft it owns. A result that is still
+  // writing is handled by its own Finish saving result action instead.
+  function openAttemptForBank(bankId, mode = 'practice') {
+    return state.attempts.find((attempt) => attempt.bankId === bankId
+      && attempt.mode === mode
+      && !attempt.savingResult) || null;
+  }
+
+  function attemptRowHtml(attempt) {
+    const kind = answerKindLabel(attempt.exercise?.answerKind || 'explain');
+    const focused = attempt.id === state.focusedAttemptId;
+    const time = attempt.running
+      ? `${remainingLabel(attempt)} · running`
+      : `${formatDuration(attempt.remainingSeconds)} remaining · paused`;
+    const draft = attempt.savingResult ? 'Result not fully saved'
+      : attempt.answer ? 'Draft saved' : 'No draft yet';
+    const confirming = state.pendingDiscard === attempt.id;
+    const title = attempt.exercise?.title || attempt.title;
+    return `<li class="attempt-row" data-attempt-id="${escapeHtml(attempt.id)}">
+      <div class="attempt-row__body">
+        <button type="button" class="attempt-row__title" data-action="resume" data-attempt-id="${escapeHtml(attempt.id)}" aria-label="Open ${escapeHtml(title)}">${escapeHtml(title)}</button>
+        <span class="attempt-row__meta">${escapeHtml(kind)} · ${escapeHtml(time)} · ${escapeHtml(draft)}</span>
+        ${confirming ? `<div class="confirm-inline" role="alert">
+          <span class="confirm-inline__message">Discard this attempt? No record is written.</span>
+          <button class="button button--secondary" data-action="confirm-discard" data-attempt-id="${escapeHtml(attempt.id)}">Discard</button>
+          <button class="button button--secondary" data-action="cancel-discard">Keep it</button>
+        </div>` : ''}
+      </div>
+      <div class="attempt-row__actions">
+        ${attempt.savingResult ? (state.ring?.id === attempt.id ? '' : `<button class="button button--secondary" data-action="retry-attempt-result" data-attempt-id="${escapeHtml(attempt.id)}">Finish saving result</button>`) : `<button class="button ${focused && !state.ring?.savingResult ? 'button--primary' : 'button--secondary'}" data-action="resume" data-attempt-id="${escapeHtml(attempt.id)}">Resume practice</button>`}
+        <button class="button button--secondary" data-action="discard-attempt" data-attempt-id="${escapeHtml(attempt.id)}" aria-label="Discard ${escapeHtml(title)}">Discard</button>
+      </div>
+    </li>`;
+  }
+
+  function attemptsSectionHtml() {
+    if (state.attemptsError) return `<section class="card today-card" role="alert"><h2 class="section-title">Could not load open attempts</h2><p class="section-copy">${escapeHtml(state.attemptsError)}</p><button class="button button--secondary" data-action="retry-bootstrap">Try again</button></section>`;
+    if (!state.attempts.length) return '';
+    const count = state.attempts.length === 1 ? 'One unfinished attempt.' : `${state.attempts.length} unfinished attempts.`;
+    return `<section class="card today-card today-card--attempts">
+      <h2 class="today-kicker">In progress</h2>
+      <p class="section-copy">${escapeHtml(count)} Only the running one counts down.</p>
+      <ul class="attempt-list" id="today-attempts">${state.attempts.map(attemptRowHtml).join('')}</ul>
+    </section>`;
+  }
+
+  function recommendationHtml() {
+    const item = state.queue.top;
+    if (!item) return '';
+    const secondary = Boolean(state.focusedAttemptId);
+    const open = openAttemptForBank(item.id);
+    const variants = Number(item.variantCount) || 0;
+    const reason = String(item.reasonLabel || '').trim();
+    const alternatives = (state.queue.next || []).slice(0, 3);
+    const alternativeRows = alternatives.map((row) => `
+      <li class="candidate-row">
+        <div class="candidate-row__body">
+          <span class="candidate-row__title">${escapeHtml(row.title || row.id)}</span>
+          <span class="candidate-row__kind">${escapeHtml(answerKindLabel(row.answerKind))}</span>
+          ${String(row.reasonLabel || '').trim() ? `<span class="candidate-row__reason">${escapeHtml(row.reasonLabel)}</span>` : ''}
+        </div>
+        <button class="button button--secondary" data-action="start-attempt" data-bank-id="${escapeHtml(row.id)}" data-mode="practice" aria-label="Choose ${escapeHtml(row.title || row.id)}">Choose</button>
+      </li>`).join('');
+    const primaryClass = secondary ? 'button--secondary' : 'button--primary';
+    // The recommendation is the next exercise. When a draft is open on the same
+    // row, Start practice opens a fresh variant and the draft stays in the list
+    // below. A row without variants falls back to resuming its one exercise.
+    let primary = `<button class="button ${primaryClass}" data-action="start-floor">Start practice</button>`;
+    if (open && variants > 1) {
+      primary = `<button class="button ${primaryClass}" data-action="start-fresh" data-bank-id="${escapeHtml(item.id)}">Start practice</button>`;
+    } else if (open) {
+      primary = `<button class="button ${primaryClass}" data-action="resume" data-attempt-id="${escapeHtml(open.id)}" aria-label="Resume ${escapeHtml(item.id)}">Resume practice</button>`;
+    }
+
+    return `<section class="card today-card" data-state="recommendation">
+      <p class="today-kicker">Up next</p>
+      <h2 class="today-title">${escapeHtml(item.title || item.id)}</h2>
+      <p class="today-summary">${escapeHtml(item.summary || 'A short focused exercise to keep the fundamentals moving.')}</p>
+      <p class="today-meta"><span class="today-kind">${escapeHtml(answerKindLabel(item.answerKind))}</span>${reason ? ` · <span class="today-reason">${escapeHtml(reason)}</span>` : ''}</p>
+      <div class="today-actions">
+        ${primary}
+        <button class="button button--secondary" data-action="nav-view" data-view="library">Browse the library</button>
+      </div>
+      <details class="choose-exercise">
+        <summary>Choose another exercise</summary>
+        <ul>${alternativeRows}</ul>
+        <div class="candidate-row candidate-row--mock">
+          <div class="candidate-row__body">
+            <span class="candidate-row__title">Mock interview</span>
+            <span class="candidate-row__reason">Mock interview runs under interview rules: free-form questions are disabled, and requesting a hint or answer marks the attempt assisted.</span>
+          </div>
+          <button class="button button--secondary" data-action="start-attempt" data-bank-id="${escapeHtml(item.id)}" data-mode="mock">Mock interview</button>
+        </div>
+      </details>
+    </section>`;
+  }
+
+  // Wide screens put open attempts and the recommendation side by side. The
+  // split needs content on both sides; a lone column stays centered in its cap.
+  function todayColumnsHtml(mainHtml, sideHtml) {
+    const main = mainHtml ? `<div class="today-column today-column--main">${mainHtml}</div>` : '';
+    const side = sideHtml ? `<div class="today-column today-column--side">${sideHtml}</div>` : '';
+    const split = main && side ? ' today-columns--split' : '';
+    return `<div class="today-columns${split}">${main}${side}</div>`;
+  }
+
   function renderToday() {
     const view = todayState();
     const heading = '<h1 class="page-title">Today</h1>';
+    const attemptsHtml = attemptsSectionHtml();
+    const recommendation = recommendationHtml();
 
     if (view.name === 'loading') {
       return `<section class="page-stack today-view">${heading}
         <section class="card today-card today-card--loading" aria-busy="true">
           <h2 class="today-title">Loading your practice</h2>
-          <p class="today-summary">Fetching the queue and your open attempt.</p>
+          <p class="today-summary">Fetching the queue and your open attempts.</p>
           <div class="today-placeholder" aria-hidden="true"></div>
         </section></section>`;
     }
@@ -785,83 +972,42 @@
 
     if (view.name === 'result-incomplete') {
       const attempt = state.ring;
-      return `<section class="page-stack today-view">${heading}
-        <section class="card today-card">
+      const incomplete = `<section class="card today-card">
           <p class="today-kicker">Result not fully saved</p>
           <h2 class="today-title">${escapeHtml(attempt.exercise?.title || attempt.title)}</h2>
           <p class="today-summary">Your answer is kept, but this result still needs saving before it counts.</p>
           <div class="today-actions"><button class="button button--primary" data-action="retry-result">Finish saving result</button></div>
-        </section></section>`;
-    }
-
-    if (view.name === 'attempt') {
-      const attempt = state.ring;
-      const draft = state.ringUi.saveState === 'failed' ? 'Draft not saved'
-        : state.ringUi.saveState === 'saving' ? 'Draft saving…' : 'Draft saved';
-      return `<section class="page-stack today-view">${heading}
-        <section class="card today-card">
-          <p class="today-kicker">${attempt.paused ? 'Practice paused' : 'Practice open'}</p>
-          <h2 class="today-title">${escapeHtml(attempt.exercise?.title || attempt.title)}</h2>
-          <p class="today-summary">${escapeHtml(attempt.exercise?.summary || 'Return to your exercise and continue where you stopped.')}</p>
-          <p class="today-reason">${escapeHtml(remainingLabel(attempt))} · ${escapeHtml(draft)}</p>
-          <div class="today-actions"><button class="button button--primary" data-action="open-ring">Resume practice</button></div>
-        </section></section>`;
+        </section>`;
+      const fallback = recommendation ? '' : '<div class="today-actions"><button class="button button--secondary" data-action="nav-view" data-view="library">Browse the library</button></div>';
+      return `<section class="page-stack today-view">${heading}${todayColumnsHtml(`${incomplete}${attemptsHtml}${fallback}`, recommendation)}</section>`;
     }
 
     if (view.name === 'review') {
       const test = state.currentTest;
       const left = Math.max(0, Number(test.durationSeconds) - Math.floor((Date.now() - test.startedAtMs) / 1000));
-      return `<section class="page-stack today-view">${heading}
-        <section class="card today-card">
+      const reviewCard = `<section class="card today-card">
           <p class="today-kicker">Review open</p>
           <h2 class="today-title">${escapeHtml(test.config.modeName || 'Timed review')}</h2>
           <p class="today-summary">${escapeHtml(String(test.questions.length))} questions · ${escapeHtml(formatDuration(test.config.timerMinutes * 60))} timer · ${escapeHtml(formatDuration(left))} remaining</p>
-          <div class="today-actions"><button class="button button--primary" data-action="resume-review">Resume review</button></div>
-        </section></section>`;
+          <div class="today-actions"><button class="button ${state.attempts.length ? 'button--secondary' : 'button--primary'}" data-action="resume-review">Resume review</button></div>
+        </section>`;
+      return `<section class="page-stack today-view">${heading}${todayColumnsHtml(`${reviewCard}${attemptsHtml}`, recommendation)}</section>`;
     }
 
-    if (view.name === 'empty') {
-      return `<section class="page-stack today-view">${heading}
+    if (view.name === 'empty' || (!recommendation && !attemptsHtml)) {
+      return `<section class="page-stack today-view">${heading}${todayColumnsHtml(`${attemptsHtml}
         <section class="card today-card">
           <p class="today-kicker">Nothing queued</p>
           <h2 class="today-title">No exercise is available</h2>
-          <p class="today-summary">The queue is empty right now. Your roadmap explains what the current stage needs.</p>
-          <div class="today-actions"><button class="button button--primary" data-action="nav-view" data-view="roadmap">View roadmap</button></div>
-        </section></section>`;
+          <p class="today-summary">The queue is empty right now. Your roadmap explains what the current stage needs, and the library lists everything else.</p>
+          <div class="today-actions">
+            <button class="button button--primary" data-action="nav-view" data-view="roadmap">View roadmap</button>
+            <button class="button button--secondary" data-action="nav-view" data-view="library">Browse the library</button>
+          </div>
+        </section>`, '')}</section>`;
     }
 
-    const item = view.item;
-    const reason = String(item.reasonLabel || '').trim();
-    const alternatives = (state.queue.next || []).slice(0, 3);
-    const alternativeRows = alternatives.map((row) => `
-      <li class="candidate-row">
-        <div class="candidate-row__body">
-          <span class="candidate-row__title">${escapeHtml(row.title || row.id)}</span>
-          <span class="candidate-row__kind">${escapeHtml(answerKindLabel(row.answerKind))}</span>
-          ${String(row.reasonLabel || '').trim() ? `<span class="candidate-row__reason">${escapeHtml(row.reasonLabel)}</span>` : ''}
-        </div>
-        <button class="button button--secondary" data-action="start-attempt" data-bank-id="${escapeHtml(row.id)}" data-mode="practice" aria-label="Choose ${escapeHtml(row.title || row.id)}">Choose</button>
-      </li>`).join('');
-
-    return `<section class="page-stack today-view">${heading}
-      <section class="card today-card">
-        <p class="today-kicker">Up next</p>
-        <h2 class="today-title">${escapeHtml(item.title || item.id)}</h2>
-        <p class="today-summary">${escapeHtml(item.summary || 'A short focused exercise to keep the fundamentals moving.')}</p>
-        <p class="today-meta"><span class="today-kind">${escapeHtml(answerKindLabel(item.answerKind))}</span>${reason ? ` · <span class="today-reason">${escapeHtml(reason)}</span>` : ''}</p>
-        <div class="today-actions"><button class="button button--primary" data-action="start-floor">Start practice</button></div>
-        <details class="choose-exercise">
-          <summary>Choose another exercise</summary>
-          <ul>${alternativeRows}</ul>
-          <div class="candidate-row candidate-row--mock">
-            <div class="candidate-row__body">
-              <span class="candidate-row__title">Mock interview</span>
-              <span class="candidate-row__reason">Mock interview runs under interview rules: free-form questions are disabled, and requesting a hint or answer marks the attempt assisted.</span>
-            </div>
-            <button class="button button--secondary" data-action="start-attempt" data-bank-id="${escapeHtml(item.id)}" data-mode="mock">Mock interview</button>
-          </div>
-        </details>
-      </section></section>`;
+    return `<section class="page-stack today-view">${heading}${todayColumnsHtml(attemptsHtml, recommendation)}</section>`;
   }
 
   // ---------------------------------------------------------------------------
@@ -1144,20 +1290,40 @@
     const answerLabel = answerKind === 'code' ? 'Your code' : 'Your answer';
     const modeText = attempt.mode === 'mock' ? 'Mock interview' : 'Practice';
     const twoColumn = answerKind !== 'explain';
+    // The gutter is a second pre with the same font metrics, so numbers sit on
+    // their lines without runtime syncing. aria-hidden keeps it out of the
+    // region's reading order; the code pre remains the single label target.
     const source = exercise.code
-      ? `<div class="exercise-source">
+      ? (() => {
+          const count = String(exercise.code).split('\n').length;
+          const numbers = Array.from({ length: count }, (_, i) => i + 1).join('\n');
+          return `<div class="exercise-source">
            <p class="field-label" id="source-label">Source</p>
-           <pre class="exercise-code" tabindex="0" role="region" aria-labelledby="source-label"><code>${highlightHtml(exercise.code)}</code></pre>
-         </div>`
+           <div class="exercise-source__frame">
+             <pre class="exercise-source__gutter" aria-hidden="true">${numbers}</pre>
+             <pre class="exercise-code" tabindex="0" role="region" aria-labelledby="source-label"><code>${highlightHtml(exercise.code)}</code></pre>
+           </div>
+         </div>`;
+        })()
       : '';
     const format = String(exercise.placeholder || '').trim()
       ? `<p class="exercise-format">Answer format: ${escapeHtml(exercise.placeholder)}</p>`
       : '';
     const notes = String(attempt.notes || '');
+    const divider = source && twoColumn
+      ? `<div class="column-divider" id="column-divider" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Resize source and answer panes" aria-valuemin="30" aria-valuemax="70"></div>`
+      : '';
+    const columnsClass = source && twoColumn ? ' exercise-columns--split' : '';
+    const variantCount = Number(exercise.variantCount) || 0;
+    const variantIndex = Number(exercise.variantIndex) || 0;
+    const kicker = exercise.moduleTitle
+      ? `<p class="exercise-heading__kicker">${escapeHtml(exercise.moduleTitle)}${variantCount > 1 ? ` · Variant ${variantIndex} of ${variantCount}` : ''}</p>`
+      : '';
 
     viewRoot().innerHTML = `
       <section class="exercise-layout exercise-layout--${escapeHtml(answerKind)}${twoColumn ? ' exercise-layout--split' : ''}">
         <header class="exercise-heading">
+          ${kicker}
           <h1 class="page-title" id="exercise-title" tabindex="-1">${escapeHtml(exercise.title || attempt.title)}</h1>
           <p class="exercise-heading__summary">${escapeHtml(exercise.summary || '')}</p>
         </header>
@@ -1173,8 +1339,9 @@
           <p class="ring-prompt">${escapeHtml(exercise.prompt || attempt.prompt)}</p>
           ${format}
         </section>
-        <div class="exercise-columns">
+        <div class="exercise-columns${columnsClass}">
           ${source}
+          ${divider}
           <div class="answer-field">
             <label for="ring-answer">${answerLabel}</label>
             <textarea id="ring-answer" rows="9" spellcheck="false" placeholder="${escapeHtml(exercise.placeholder || 'Write your answer here.')}">${escapeHtml(attempt.answer ?? '')}</textarea>
@@ -1199,8 +1366,69 @@
       </section>`;
 
     syncRingInteractive();
+    initColumnDivider();
     if (!attempt.paused) startRingTimer();
     else stopRingTimer();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Exercise column divider
+  // ---------------------------------------------------------------------------
+
+  // The divider is rebuilt with the rest of the workspace on every render, so
+  // this wires fresh handlers each time and re-applies the saved ratio.
+  function initColumnDivider() {
+    const divider = document.getElementById('column-divider');
+    if (!divider) return;
+    const columns = divider.closest('.exercise-columns');
+    if (!columns) return;
+    let ratio = storedSourceRatio() ?? 0.5;
+    const apply = () => {
+      // Flex tracks need the fr unit on the substituted value, so the vars
+      // carry "0.5fr"-style strings rather than bare numbers.
+      columns.style.setProperty('--source-fr', `${ratio.toFixed(4)}fr`);
+      columns.style.setProperty('--answer-fr', `${(1 - ratio).toFixed(4)}fr`);
+      const percent = Math.round(ratio * 100);
+      divider.setAttribute('aria-valuenow', String(percent));
+      divider.setAttribute('aria-valuetext', `Source pane ${percent} percent`);
+    };
+    const setRatio = (value, persist) => {
+      ratio = Math.min(SOURCE_RATIO_MAX, Math.max(SOURCE_RATIO_MIN, value));
+      apply();
+      if (persist) rememberSourceRatio(ratio);
+    };
+    apply();
+
+    // Dragging measures the pointer against the columns box. The minmax(280px)
+    // floors in the stylesheet keep both panes readable past the clamp ends.
+    let dragging = false;
+    divider.addEventListener('pointerdown', (event) => {
+      if (event.button !== 0) return;
+      dragging = true;
+      divider.setPointerCapture(event.pointerId);
+      divider.classList.add('column-divider--dragging');
+      event.preventDefault();
+    });
+    divider.addEventListener('pointermove', (event) => {
+      if (!dragging) return;
+      const rect = columns.getBoundingClientRect();
+      if (rect.width > 0) setRatio((event.clientX - rect.left) / rect.width, false);
+    });
+    const endDrag = () => {
+      if (!dragging) return;
+      dragging = false;
+      divider.classList.remove('column-divider--dragging');
+      rememberSourceRatio(ratio);
+    };
+    divider.addEventListener('pointerup', endDrag);
+    divider.addEventListener('pointercancel', endDrag);
+
+    divider.addEventListener('keydown', (event) => {
+      if (event.key === 'ArrowLeft') { setRatio(ratio - 0.05, true); event.preventDefault(); }
+      else if (event.key === 'ArrowRight') { setRatio(ratio + 0.05, true); event.preventDefault(); }
+      else if (event.key === 'Home') { setRatio(0.5, true); event.preventDefault(); }
+    });
+    divider.addEventListener('dblclick', () => setRatio(0.5, true));
   }
 
   // ---------------------------------------------------------------------------
@@ -1409,10 +1637,13 @@
     const primary = outcome === 'Completed' && recommendation
       ? `<button class="button button--primary" data-action="next-exercise">Next exercise</button>`
       : `<button class="button button--primary" data-action="leave-ring">Back to today</button>`;
+    const repeat = Number(result.variantCount) > 1
+      ? `<button class="button button--secondary" data-action="try-another-variant">Try another variant</button>`
+      : `<button class="button button--secondary" data-action="try-again-exercise">Try this exercise again</button>`;
     const secondary = outcome === 'Completed'
       ? `<button class="button button--secondary" data-action="leave-ring">Back to today</button>
-         <button class="button button--secondary" data-action="try-again-exercise">Try this exercise again</button>`
-      : `<button class="button button--secondary" data-action="try-again-exercise">Try this exercise again</button>
+         ${repeat}`
+      : `${repeat}
          <button class="button button--secondary" data-action="view-saved-result">View the saved result in History</button>`;
 
     viewRoot().innerHTML = `<section class="page-stack result-summary">
@@ -1458,17 +1689,17 @@
 
   function renderHistory() {
     if (!state.bootstrap) {
-      viewRoot().innerHTML = `<section class="page-stack"><h1 class="page-title">History</h1><div class="empty-state" aria-busy="true"><p class="muted">Loading saved practice…</p></div></section>`;
+      viewRoot().innerHTML = `<section class="page-stack history-view"><h1 class="page-title">History</h1><div class="empty-state" aria-busy="true"><p class="muted">Loading saved practice…</p></div></section>`;
       return;
     }
     if (!state.bootstrap.ok) {
-      viewRoot().innerHTML = `<section class="page-stack"><h1 class="page-title">History</h1>
+      viewRoot().innerHTML = `<section class="page-stack history-view"><h1 class="page-title">History</h1>
         <div class="error-state" role="alert"><p>History could not load. ${escapeHtml(state.bootstrap.error || '')}</p>
         <button class="button button--primary" data-action="retry-bootstrap">Try again</button></div></section>`;
       return;
     }
     if (!state.history.length) {
-      viewRoot().innerHTML = `<section class="page-stack"><h1 class="page-title">History</h1>
+      viewRoot().innerHTML = `<section class="page-stack history-view"><h1 class="page-title">History</h1>
         <div class="empty-state"><p>No practice saved yet.</p>
         <p class="muted">Saved results from bank attempts and timed reviews appear here.</p>
         <button class="button button--primary" data-action="leave-ring">Back to today</button></div></section>`;
@@ -1498,7 +1729,7 @@
       ? `<p class="muted">Recorded assistance: ${escapeHtml(selected.assistanceSummary)}</p>`
       : `<p class="muted">Assistance was not recorded with this session record.</p>`;
 
-    viewRoot().innerHTML = `<section class="page-stack">
+    viewRoot().innerHTML = `<section class="page-stack history-view">
       <h1 class="page-title">History</h1>
       <div class="history-layout">
         <section class="card">
@@ -1544,13 +1775,78 @@
     if (stage.state === 'Current step') return 'Current stage';
     if (stage.state === 'Earlier step') return 'Earlier step';
     if (stage.state === 'Optional') return stage.defaultStatus === 'Deferred' ? 'Deferred' : 'Optional';
-    if (stage.defaultStatus === 'Locked') return 'Locked';
+    if (stage.defaultStatus === 'Locked') return 'Later';
     return 'Up next';
   }
 
-  function stageTitle(stage) {
-    if (Number(stage.number) === 0) return stage.title || 'Starting point';
-    return `${stage.title || ''}`;
+  function stageModifier(stage) {
+    if (stage.state === 'Current step') return 'current';
+    if (stage.state === 'Earlier step') return 'earlier';
+    if (stage.state === 'Optional') return stage.defaultStatus === 'Deferred' ? 'deferred' : 'optional';
+    return 'upcoming';
+  }
+
+  function statusChipHtml(row) {
+    const status = row.deferred ? 'deferred' : (row.status || 'new');
+    return `<span class="status-chip status-chip--${escapeHtml(status)}">${status === 'deferred' ? 'Deferred' : escapeHtml(status)}</span>`;
+  }
+
+  function anchorRowHtml(row) {
+    const title = row.title || row.id;
+    const open = openAttemptForBank(row.id);
+    const variants = Number(row.variantCount) || 0;
+    const action = open
+      ? `<button class="button button--secondary" data-action="resume" data-attempt-id="${escapeHtml(open.id)}" aria-label="Resume ${escapeHtml(row.id)}">Resume</button>`
+      : `<button class="button button--secondary" data-action="start-attempt" data-bank-id="${escapeHtml(row.id)}" data-mode="practice" aria-label="Start ${escapeHtml(row.id)}">Start</button>`;
+    const fresh = open && variants > 1
+      ? `<button class="button button--secondary" data-action="start-fresh" data-bank-id="${escapeHtml(row.id)}" aria-label="New variant for ${escapeHtml(row.id)}">New variant</button>`
+      : '';
+    const count = variants > 1 ? `<span class="anchor-row__variants">${variants} variants</span>` : '';
+    return `<li class="anchor-row" data-bank-id="${escapeHtml(row.id)}">
+      <span class="anchor-row__id">${escapeHtml(row.id)}</span>
+      <span class="anchor-row__title">${escapeHtml(title)}</span>
+      ${count}
+      ${statusChipHtml(row)}
+      ${action}
+      ${fresh}
+    </li>`;
+  }
+
+  function anchorProgressLabel(rows) {
+    const counts = rows.reduce((acc, row) => {
+      const status = row.deferred ? 'deferred' : (row.status || 'new');
+      acc[status] = (acc[status] || 0) + 1;
+      return acc;
+    }, {});
+    return Object.entries(counts).map(([status, count]) => `${count} ${status}`).join(' · ');
+  }
+
+  function stageNodeHtml(stage, expanded) {
+    const anchors = Array.isArray(stage.anchorRows) ? stage.anchorRows : [];
+    const anchorProgress = anchors.length
+      ? `<span class="stage-progress" aria-hidden="true" title="${escapeHtml(anchorProgressLabel(anchors))}">${anchors.map((row) => {
+          const status = row.deferred ? 'deferred' : (row.status || 'new');
+          return `<span class="stage-progress__seg stage-progress__seg--${escapeHtml(status)}"></span>`;
+        }).join('')}</span>`
+      : '';
+    const anchorSection = anchors.length
+      ? `<details class="stage-node__details" ${expanded ? 'open' : ''}>
+          <summary>${anchors.length} anchor ${anchors.length === 1 ? 'prompt' : 'prompts'}</summary>
+          <ul class="stage-anchors">${anchors.map(anchorRowHtml).join('')}</ul>
+        </details>`
+      : '';
+    return `<li class="stage-node stage-node--${stageModifier(stage)}" data-stage="${escapeHtml(String(stage.number))}">
+      <div class="stage-node__marker" aria-hidden="true"><span class="stage-node__number">${escapeHtml(String(stage.number))}</span></div>
+      <div class="stage-node__body">
+        <h2 class="stage-node__title">${escapeHtml(stage.title || '')} <span class="stage-node__status">${escapeHtml(stageLabel(stage))}</span>${anchorProgress}</h2>
+        ${stage.anchors ? `<p class="stage-node__meta"><span class="meta-label">Anchors:</span> ${escapeHtml(stage.anchors)}</p>` : ''}
+        ${stage.readyGate ? `<p class="stage-node__gate"><span class="meta-label">Ready gate:</span> ${escapeHtml(stage.readyGate)}</p>` : ''}
+        ${stage.calibrationPrerequisite ? `<p class="stage-node__calibration">${escapeHtml(stage.calibrationPrerequisite)}</p>` : ''}
+        ${anchorSection}
+        ${stage.details ? `<details class="stage-node__details"><summary>What this stage asks for</summary><p>${escapeHtml(stage.details)}</p></details>` : ''}
+        ${stage.state === 'Current step' ? '<p class="stage-node__review">Readiness needs review. Compare your recorded work with the requirements above.</p>' : ''}
+      </div>
+    </li>`;
   }
 
   function renderRoadmap() {
@@ -1566,35 +1862,17 @@
     }
 
     const stages = state.roadmap || [];
-    const current = stages.find(stage => stage.state === 'Current step') || stages[0];
-    const upcoming = stages.filter(stage => stage !== current);
-    const upcomingHtml = upcoming.map((stage) => `
-      <details class="stage-row">
-        <summary>Stage ${escapeHtml(String(stage.number))} · ${escapeHtml(stageTitle(stage))} <span class="stage-row__label">${escapeHtml(stageLabel(stage))}</span></summary>
-        <div class="stage-row__body">
-          ${stage.anchors ? `<p class="stage-row__meta">Anchors: ${escapeHtml(stage.anchors)}</p>` : ''}
-          ${stage.readyGate ? `<p class="stage-row__meta">Ready gate: ${escapeHtml(stage.readyGate)}</p>` : ''}
-          ${stage.details ? `<p class="stage-row__details">${escapeHtml(stage.details)}</p>` : ''}
-        </div>
-      </details>`).join('');
-
+    const current = stages.find((stage) => stage.state === 'Current step') || stages[0] || null;
     const solid = state.roadmapMeta?.solidRuleSummary || '';
-    const calibration = current?.calibrationPrerequisite || state.roadmapMeta?.calibrationPrerequisite || '';
 
     viewRoot().innerHTML = `<section class="page-stack">
       <h1 class="page-title">Roadmap</h1>
-      ${current ? `<section class="card stage-card">
-        <p class="stage-card__kicker">Stage ${escapeHtml(String(current.number))}</p>
-        <h2 class="stage-card__title">${escapeHtml(stageTitle(current))}</h2>
-        ${current.anchors ? `<p class="stage-card__meta">Anchors: ${escapeHtml(current.anchors)}</p>` : ''}
-        ${current.readyGate ? `<p class="stage-card__gate">Ready gate: ${escapeHtml(current.readyGate)}</p>` : ''}
-        ${calibration ? `<p class="stage-card__calibration">${escapeHtml(calibration)}</p>` : ''}
-        ${current.details ? `<details class="stage-card__details"><summary>What this stage asks for</summary><p>${escapeHtml(current.details)}</p></details>` : ''}
-        <p class="stage-card__review">Readiness needs review. Compare your recorded work with the requirements below.</p>
-      </section>` : '<div class="empty-state"><p>The roadmap has no stages yet.</p></div>'}
-      ${solid ? `<section class="card"><h2 class="section-title">Policy key</h2>
-        <p class="muted">A prompt is <strong>solid</strong> after ${escapeHtml(solid.replace(/^three successful/, 'three successful'))} An <strong>independent review</strong> is one recorded without hints or a revealed answer.</p></section>` : ''}
-      <section class="card"><h2 class="section-title">Later stages</h2>${upcomingHtml || '<p class="muted">No later stages.</p>'}</section>
+      ${stages.length
+        ? `<ol class="stage-path">${stages.map((stage) => stageNodeHtml(stage, stage === current)).join('')}</ol>`
+        : '<div class="empty-state"><p>The roadmap has no stages yet.</p></div>'}
+      <p class="stage-path__note">Stages are route order, not permission. Practice any row from the Library at any time.</p>
+      ${solid ? `<section class="card policy-key"><h2 class="section-title">Policy key</h2>
+        <p class="muted">A prompt is <strong>solid</strong> after ${escapeHtml(solid)} An <strong>independent review</strong> is one recorded without hints or a revealed answer.</p></section>` : ''}
     </section>`;
   }
 
@@ -1620,12 +1898,10 @@
     return Array.from(state.selectedCategories.values()).sort();
   }
 
-  function renderCustom() {
+  function customPanelHtml() {
     if (state.currentTest) {
-      viewRoot().innerHTML = `<section class="page-stack"><h1 class="page-title">Custom review</h1>
-        <section class="card"><p>Your timed review is still open. Finish it before starting another.</p>
-        <button class="button button--primary" data-action="resume-review">Resume review</button></section></section>`;
-      return;
+      return `<section class="card"><p>Your timed review is still open. Finish it before starting another.</p>
+        <button class="button button--primary" data-action="resume-review">Resume review</button></section>`;
     }
     const data = state.bootstrap || {};
     const categories = data.categories || [];
@@ -1651,7 +1927,7 @@
         <div class="field">
           <label for="difficultyFilter">Difficulty</label>
           <div class="control-shell control-shell--select">
-            <select id="difficultyFilter" data-field="difficultyFilter">
+            <select id="difficultyFilter" data-field="difficultyFilter" ${state.library.selected.length ? 'disabled' : ''}>
               <option value="Any" ${state.custom.difficultyFilter === 'Any' ? 'selected' : ''}>Any / Mixed</option>
               <option value="Easy" ${state.custom.difficultyFilter === 'Easy' ? 'selected' : ''}>Easy</option>
               <option value="Medium" ${state.custom.difficultyFilter === 'Medium' ? 'selected' : ''}>Medium</option>
@@ -1662,7 +1938,7 @@
         <div class="field">
           <label for="countPreset">Question count</label>
           <div class="control-shell control-shell--select">
-            <select id="countPreset" data-field="countPreset">
+            <select id="countPreset" data-field="countPreset" ${state.library.selected.length ? 'disabled' : ''}>
               <option value="1" ${state.custom.countPreset === '1' ? 'selected' : ''}>1</option>
               <option value="2" ${state.custom.countPreset === '2' ? 'selected' : ''}>2</option>
               <option value="3" ${state.custom.countPreset === '3' ? 'selected' : ''}>3</option>
@@ -1671,7 +1947,7 @@
           </div>
         </div>
         ${state.custom.countPreset === 'custom'
-          ? `<div class="field"><label for="countCustom">Custom count</label><div class="control-shell control-shell--number"><input id="countCustom" data-field="questionCount" type="number" min="1" max="50" value="${escapeHtml(String(state.custom.questionCount))}" /></div></div>`
+          ? `<div class="field"><label for="countCustom">Custom count</label><div class="control-shell control-shell--number"><input id="countCustom" data-field="questionCount" type="number" min="1" max="50" value="${escapeHtml(String(state.custom.questionCount))}" ${state.library.selected.length ? 'disabled' : ''} /></div></div>`
           : '<div></div>'}
       </div>`;
 
@@ -1687,38 +1963,265 @@
         <span class="chip-button__meta">${escapeHtml(String(category.count))} questions</span>
       </button>`).join('');
 
-    viewRoot().innerHTML = `
-      <section class="page-stack">
-        <h1 class="page-title">Custom review</h1>
-        <p class="section-copy">A timed NeetCode review. Pick a mode, narrow the pool, and open the selected problems on NeetCode.</p>
-        <div class="setup-shell">
-          <div class="setup-top">
-            <section class="card mode-card">
-              <h2 class="section-title">Review mode</h2>
-              <p class="section-copy">Preset for quick starts. Custom for manual control.</p>
-              <div class="segmented" role="group" aria-label="Review mode type">
-                <button class="${state.modeType === 'custom' ? 'is-active' : ''}" data-action="set-mode" data-mode="custom">Custom</button>
-                <button class="${state.modeType === 'preset' ? 'is-active' : ''}" data-action="set-mode" data-mode="preset">Preset</button>
-              </div>
-              ${presetMode ? `<div class="preset-grid">${presets}</div>` : customFields}
-              <div class="action-row">
-                <button class="button button--secondary" data-action="open-history">Open history</button>
-                <button class="button button--primary" data-action="start-review">Start review test</button>
-              </div>
-            </section>
-            ${renderQuestionLibrary(questionLibrary)}
-          </div>
-          <section class="card">
-            <h2 class="section-title">Categories</h2>
-            <p class="section-copy">Limit the review pool by topic.</p>
-            <div class="chip-actions">
-              <button class="button button--secondary" data-action="select-all-categories">Select all</button>
-              <button class="button button--secondary" data-action="clear-categories">Clear all</button>
+    const problems = state.libraryData?.problems || [];
+    const selected = state.library.selected;
+    const selectedHtml = selected.length
+      ? `<ul class="review-selected" id="review-selected">${selected.map((slug) => {
+          const problem = problems.find((item) => item.slug === slug);
+          return `<li class="review-selected__item">
+            <span>${escapeHtml(problem?.title || slug)}</span>
+            <button class="button button--secondary" data-action="library-toggle-problem" data-slug="${escapeHtml(slug)}">Remove</button>
+          </li>`;
+        }).join('')}</ul>
+        <button class="button button--secondary" data-action="clear-review-selection">Clear selection</button>`
+      : '<p class="section-copy" id="review-selected-empty">No problems selected. A review picks from your solved pool by category, or add specific problems from the Problems tab.</p>';
+
+    const selectedNote = selected.length
+      ? '<p class="section-copy">Your selection replaces difficulty and question count. Clear it to change those controls; the timer still applies.</p>'
+      : '';
+
+    return `
+      <div class="setup-shell">
+        <div class="setup-top">
+          <section class="card mode-card">
+            <h2 class="section-title">Review mode</h2>
+            <p class="section-copy">Preset for quick starts. Custom for manual control.</p>
+            <div class="segmented" role="group" aria-label="Review mode type">
+              <button class="${state.modeType === 'custom' ? 'is-active' : ''}" data-action="set-mode" data-mode="custom">Custom</button>
+              <button class="${state.modeType === 'preset' ? 'is-active' : ''}" data-action="set-mode" data-mode="preset">Preset</button>
             </div>
-            <div class="chip-grid">${categoryButtons}</div>
+            ${presetMode ? `<div class="preset-grid">${presets}</div>` : customFields}
+            <div class="action-row">
+              <button class="button button--secondary" data-action="open-history">Open history</button>
+              <button class="button button--primary" data-action="start-review">Start review test</button>
+            </div>
           </section>
+          ${renderQuestionLibrary(questionLibrary)}
         </div>
+        <section class="card">
+          <h2 class="section-title">Categories</h2>
+          <p class="section-copy">Limit the review pool by topic.</p>
+          <div class="chip-actions">
+            <button class="button button--secondary" data-action="select-all-categories">Select all</button>
+            <button class="button button--secondary" data-action="clear-categories">Clear all</button>
+          </div>
+          <div class="chip-grid">${categoryButtons}</div>
+        </section>
+        <section class="card">
+          <h2 class="section-title">Selected problems</h2>
+          ${selectedNote}
+          ${selectedHtml}
+        </section>
+      </div>`;
+  }
+
+  function matchesSearch(text, search) {
+    return !search || String(text).toLowerCase().includes(search);
+  }
+
+  function libraryCountText(shown, total, capped) {
+    const head = capped ? `Showing the first 200 of ${total} matches` : `${total} ${total === 1 ? 'entry' : 'entries'}`;
+    return shown === 0 ? 'No matches' : head;
+  }
+
+  function libraryEmptyHtml(scope, search) {
+    return `<li class="empty-state">${search ? `No ${scope} match this search.` : `No ${scope} are available.`}</li>`;
+  }
+
+  function problemRowHtml(problem) {
+    const selected = state.library.selected.includes(problem.slug);
+    const solved = problem.solved ? `solved · ${Number(problem.submissionCount || 0)} submission${Number(problem.submissionCount || 0) === 1 ? '' : 's'}` : 'not solved yet';
+    return `<li class="library-item" data-library-kind="problem" data-library-id="${escapeHtml(problem.slug)}">
+      <div class="library-item__body">
+        <span class="library-item__title">${escapeHtml(problem.title || problem.slug)}</span>
+        <span class="library-item__meta">${escapeHtml(problem.category || 'Uncategorised')} · ${escapeHtml(problem.difficulty || 'Unknown')} · ${escapeHtml(solved)}</span>
+      </div>
+      <div class="library-item__actions">
+        <button class="button button--secondary" data-action="library-toggle-problem" data-slug="${escapeHtml(problem.slug)}">${selected ? 'Remove' : 'Add to review'}</button>
+        <button class="button button--secondary" data-action="open-url" data-url="${escapeHtml(problem.neetcodeUrl)}" aria-label="Open ${escapeHtml(problem.title || problem.slug)} on NeetCode">Open on NeetCode</button>
+      </div>
+    </li>`;
+  }
+
+  function bankRowHtml(row) {
+    const title = row.title || row.prompt || row.id;
+    const open = openAttemptForBank(row.id);
+    const variants = Number(row.variantCount) || 0;
+    const variantNote = variants > 1 ? ` · ${variants} variants` : '';
+    const deferredNote = row.deferred ? '<span class="library-item__note">Opt-in practice. The default route does not select these.</span>' : '';
+    const practice = open
+      ? `<button class="button button--secondary" data-action="resume" data-attempt-id="${escapeHtml(open.id)}" aria-label="Resume ${escapeHtml(row.id)}">Resume practice</button>`
+      : `<button class="button button--secondary" data-action="start-attempt" data-bank-id="${escapeHtml(row.id)}" data-mode="practice" aria-label="Start ${escapeHtml(row.id)}">Start practice</button>`;
+    const fresh = open && variants > 1
+      ? `<button class="button button--secondary" data-action="start-fresh" data-bank-id="${escapeHtml(row.id)}" aria-label="New variant for ${escapeHtml(row.id)}">New variant</button>`
+      : '';
+    return `<li class="library-item" data-library-kind="bank" data-library-id="${escapeHtml(row.id)}">
+      <div class="library-item__body">
+        <span class="library-item__title"><span class="library-item__id">${escapeHtml(row.id)}</span> ${escapeHtml(title)}</span>
+        <span class="library-item__meta">${escapeHtml(row.bank || '')} · ${escapeHtml(row.mode || 'practice')} · ${escapeHtml(row.difficulty || 'unrated')}${escapeHtml(variantNote)}</span>
+        <span class="library-item__badges">${statusChipHtml(row)}${row.exerciseKind ? `<span class="status-chip status-chip--kind">${escapeHtml(row.exerciseKind)}</span>` : ''}</span>
+        ${deferredNote}
+      </div>
+      <div class="library-item__actions">
+        ${practice}
+        ${fresh}
+        <button class="button button--secondary" data-action="start-attempt" data-bank-id="${escapeHtml(row.id)}" data-mode="mock" aria-label="Mock interview on ${escapeHtml(row.id)}">Mock</button>
+      </div>
+    </li>`;
+  }
+
+  function lessonRowHtml(lesson, bankById) {
+    const bankRow = bankById.get(lesson.bankId);
+    const rungs = (lesson.rungs || []).map((rung) => rung.title
+      ? `<span class="lesson-rung" title="${escapeHtml(rung.title)}">${escapeHtml(rung.id)}</span>`
+      : `<span class="lesson-rung">${escapeHtml(rung.id)}</span>`).join('');
+    return `<li class="library-item" data-library-kind="lesson" data-library-id="${escapeHtml(lesson.id)}">
+      <div class="library-item__body">
+        <span class="library-item__title">${escapeHtml(lesson.id)} ${escapeHtml(lesson.title || '')}</span>
+        <span class="library-item__meta">Lesson ${escapeHtml(String(lesson.order))}${rungs ? ` · rungs: ${rungs}` : ''}</span>
+        <span class="library-item__badges">${bankRow ? statusChipHtml(bankRow) : ''}</span>
+      </div>
+      <div class="library-item__actions">
+        <button class="button button--secondary" data-action="start-attempt" data-bank-id="${escapeHtml(lesson.bankId)}" data-mode="practice" aria-label="Start ${escapeHtml(lesson.id)}">Start practice</button>
+      </div>
+    </li>`;
+  }
+
+  function libraryRowsFor(data) {
+    const tab = state.library.tab;
+    const search = state.library.search.trim().toLowerCase();
+
+    if (tab === 'banks') {
+      const bank = state.library.bank;
+      const difficulty = state.library.difficulty;
+      const status = state.library.status;
+      const matches = (data.banks || []).filter((row) =>
+        (bank === 'All' || row.bank === bank)
+        && (difficulty === 'All' || row.difficulty === difficulty)
+        && (status === 'All' || (status === 'deferred' ? row.deferred : row.status === status))
+        && matchesSearch(`${row.id} ${row.prompt} ${row.bank} ${row.passCondition}`, search));
+      const capped = matches.slice(0, 200);
+      return {
+        rows: capped.length ? capped.map(bankRowHtml).join('') : libraryEmptyHtml('bank rows', search),
+        countText: libraryCountText(capped.length, matches.length, matches.length > 200),
+      };
+    }
+
+    if (tab === 'lessons') {
+      const bankById = new Map((data.banks || []).map((row) => [row.id, row]));
+      const matches = (data.lessons || []).filter((lesson) =>
+        matchesSearch(`${lesson.id} ${lesson.title} ${(lesson.rungs || []).map((rung) => rung.id).join(' ')}`, search));
+      return {
+        rows: matches.length ? matches.map((lesson) => lessonRowHtml(lesson, bankById)).join('') : libraryEmptyHtml('lessons', search),
+        countText: libraryCountText(matches.length, matches.length, false),
+      };
+    }
+
+    const difficulty = state.library.difficulty;
+    const matches = (data.problems || []).filter((problem) =>
+      (difficulty === 'All' || problem.difficulty === difficulty)
+      && matchesSearch(`${problem.title} ${problem.slug} ${problem.category}`, search));
+    const capped = matches.slice(0, 200);
+    return {
+      rows: capped.length ? capped.map(problemRowHtml).join('') : libraryEmptyHtml('problems', search),
+      countText: libraryCountText(capped.length, matches.length, matches.length > 200),
+    };
+  }
+
+  function libraryTabsHtml() {
+    const tabs = [['problems', 'Problems'], ['banks', 'Banks'], ['lessons', 'Lessons'], ['review', 'Timed review']];
+    return tabs.map(([key, label]) => `<button type="button" role="tab" id="library-tab-${key}" aria-controls="library-panel" class="library-tab ${state.library.tab === key ? 'is-active' : ''}"
+      data-action="library-tab" data-library-tab="${key}" aria-selected="${state.library.tab === key ? 'true' : 'false'}" tabindex="${state.library.tab === key ? '0' : '-1'}">${label}</button>`).join('');
+  }
+
+  function libraryFiltersHtml(data) {
+    const options = (values, current) => values.map((value) =>
+      `<option value="${escapeHtml(value)}" ${current === value ? 'selected' : ''}>${escapeHtml(value)}</option>`).join('');
+    const difficulty = options(['All', 'Easy', 'Medium', 'Hard'], state.library.difficulty);
+
+    if (state.library.tab === 'banks') {
+      const banks = ['All', ...Array.from(new Set((data.banks || []).map((row) => row.bank).filter(Boolean))).sort()];
+      const statuses = ['All', 'new', 'drilling', 'solid', 'deferred'];
+      return `<div class="library-filters">
+        <div class="field">
+          <label for="library-bank">Bank</label>
+          <div class="control-shell control-shell--select"><select id="library-bank" data-field="libraryBank">${options(banks, state.library.bank)}</select></div>
+        </div>
+        <div class="field">
+          <label for="library-difficulty">Difficulty</label>
+          <div class="control-shell control-shell--select"><select id="library-difficulty" data-field="libraryDifficulty">${options(['All', 'foundation', 'intermediate', 'advanced'], state.library.difficulty)}</select></div>
+        </div>
+        <div class="field">
+          <label for="library-status">Status</label>
+          <div class="control-shell control-shell--select"><select id="library-status" data-field="libraryStatus">${options(statuses, state.library.status)}</select></div>
+        </div>
+      </div>`;
+    }
+    if (state.library.tab === 'lessons') return '';
+    return `<div class="library-filters">
+      <div class="field">
+        <label for="library-difficulty">Difficulty</label>
+        <div class="control-shell control-shell--select"><select id="library-difficulty" data-field="libraryDifficulty">${difficulty}</select></div>
+      </div>
+    </div>`;
+  }
+
+  function refreshLibraryList() {
+    const data = state.libraryData;
+    if (!data) return;
+    const list = document.getElementById('library-list');
+    const count = document.getElementById('library-count');
+    if (!list) return;
+    const rendered = libraryRowsFor(data);
+    list.innerHTML = rendered.rows;
+    if (count) count.textContent = rendered.countText;
+  }
+
+  function renderLibrary() {
+    const data = state.libraryData;
+    if (!data || data.ok === false) {
+      const error = data?.error || 'The library data is missing from this response.';
+      viewRoot().innerHTML = `<section class="page-stack"><h1 class="page-title">Library</h1>
+        <div class="error-state" role="alert">
+          <h2 class="section-title">Could not load the library</h2>
+          <p class="muted">${escapeHtml(error)}</p>
+          <button class="button button--primary" data-action="retry-bootstrap">Try again</button>
+        </div></section>`;
+      return;
+    }
+
+    if (state.library.tab === 'review') {
+      viewRoot().innerHTML = `<section class="page-stack library-view">
+        <h1 class="page-title">Library</h1>
+        <div class="library-toolbar">
+          <div class="library-controls">
+            <div class="library-tabs" role="tablist" aria-label="Library sections">${libraryTabsHtml()}</div>
+          </div>
+        </div>
+        <section class="card review-panel" role="tabpanel" id="library-panel" aria-labelledby="library-tab-review" tabindex="0">
+          <h2 class="section-title">Timed review</h2>
+          ${customPanelHtml()}
+        </section>
       </section>`;
+      return;
+    }
+
+    const rendered = libraryRowsFor(data);
+    const counts = data.counts || {};
+    viewRoot().innerHTML = `<section class="page-stack library-view">
+      <h1 class="page-title">Library</h1>
+      <p class="section-copy">${escapeHtml(`${counts.problems ?? 0} problems (${counts.solved ?? 0} solved in the repo) · ${counts.banks ?? 0} bank rows · ${counts.lessons ?? 0} lessons`)}</p>
+      <div class="library-toolbar">
+        <label class="visually-hidden" for="library-search">Search</label>
+        <input id="library-search" class="library-search" type="search" value="${escapeHtml(state.library.search)}" placeholder="Search problems, banks, and lessons" />
+        <div class="library-controls">
+          <div class="library-tabs" role="tablist" aria-label="Library sections">${libraryTabsHtml()}</div>
+          <p id="library-count" class="library-count" aria-live="polite">${escapeHtml(rendered.countText)}</p>
+        </div>
+        ${libraryFiltersHtml(data)}
+      </div>
+      <div role="tabpanel" id="library-panel" aria-labelledby="library-tab-${escapeHtml(state.library.tab)}" tabindex="0"><ul class="library-list" id="library-list">${rendered.rows}</ul></div>
+    </section>`;
   }
 
   function renderQuestionLibrary(questionLibrary) {
@@ -1872,7 +2375,7 @@
     if (!state.bootstrap.ok) { renderErrorState(); return; }
 
     if (state.currentView === 'roadmap') { renderRoadmap(); return; }
-    if (state.currentView === 'custom') { renderCustom(); return; }
+    if (state.currentView === 'library' || state.currentView === 'custom') { renderLibrary(); return; }
     if (state.currentView === 'setup') { viewRoot().innerHTML = renderToday(); return; }
     if (state.currentView === 'ring') { renderRing(); return; }
     if (state.currentView === 'test') { renderTest(); return; }
@@ -1964,6 +2467,7 @@
     state.queue = payload.queue || { top: null, next: [] };
     state.roadmap = payload.roadmap || [];
     state.roadmapMeta = payload.roadmapMeta || null;
+    state.libraryData = payload.library || null;
   }
 
   async function refreshBootstrap() {
@@ -1984,25 +2488,195 @@
     };
   }
 
-  async function startAttempt(bankId, modeType) {
+  async function startAttempt(bankId, modeType, options = {}) {
     if (!bankId) { showToast('That queue row has no id to start.', 'error'); return; }
-    if (state.ring) { showToast('Save and leave the open attempt before starting another.', 'error'); return; }
-
-    const response = await safeCallBridge('ringStart', { bankId, mode: modeType });
+    const transition = ++attemptTransition;
+    requestEpoch += 1;
+    clearTimeout(ringSaveTimer);
+    if (state.ring && !state.ring.paused) {
+      const saved = await saveAndLeave();
+      if (!saved || transition !== attemptTransition) return;
+    }
+    const payload = { bankId, mode: modeType };
+    if (options.fresh) payload.fresh = true;
+    if (options.exerciseId) payload.exerciseId = options.exerciseId;
+    const response = await safeCallBridge('ringStart', payload);
+    if (transition !== attemptTransition) return;
     if (!response || !response.ok) {
       showToast((response && response.error) || 'Could not start the attempt.', 'error');
       return;
     }
-    const attempt = normalizeAttempt(response.attempt);
+    let attempt = normalizeAttempt(response.attempt);
     if (!attempt) { showToast('The attempt came back without a record.', 'error'); return; }
+
+    // A duplicate start can return an existing paused attempt. Reopen it instead
+    // of presenting a paused timer as active practice.
+    if (attempt.paused) {
+      const resumed = await safeCallBridge('ringSave', { attemptId: attempt.id, paused: false });
+      if (transition !== attemptTransition) return;
+      if (!resumed?.ok) { showToast(resumed?.error || 'Could not resume practice.', 'error'); return; }
+      attempt = normalizeAttempt(resumed.attempt) || { ...attempt, paused: false };
+    }
 
     state.ring = attempt;
     state.rail.draft = attempt.coachDraft ?? '';
     state.ringUi = freshRingUi();
+    if (attempt.feedback) {
+      state.ringUi.check = attempt.feedback.failureKind === 'infra' && attempt.feedback.verified === false ? 'infra' : 'current';
+      state.ringUi.checkedAnswer = attempt.answer;
+    }
+    setRingTimer(attempt);
+    state.currentView = 'ring';
+    await refreshAttempts();
+    render();
+    document.getElementById('exercise-title')?.focus();
+
+    // Starting something else pauses the attempt that was running. Nothing is
+    // lost, so this is a quiet status line, never an error.
+    const pausedIds = Array.isArray(response.pausedAttemptIds) ? response.pausedAttemptIds : [];
+    if (pausedIds.length) {
+      const dismissed = pausedIds
+        .map((id) => state.attempts.find((item) => item.id === id)?.bankId || '')
+        .filter(Boolean)
+        .join(', ');
+      showToast(`${dismissed || 'Another attempt'} paused. Your draft is kept.`, 'info');
+    }
+  }
+
+  let attemptTransition = 0;
+  let attemptsRefreshSequence = 0;
+
+  async function refreshAttempts() {
+    const sequence = ++attemptsRefreshSequence;
+    const status = await safeCallBridge('ringStatus');
+    if (sequence !== attemptsRefreshSequence) return false;
+    if (!status || !status.ok) { state.attemptsError = status?.error || 'The attempt store could not be read. Your drafts may still be on disk.'; return false; }
+    state.attemptsError = '';
+    if ((status.attempts !== undefined && !Array.isArray(status.attempts)) || (status.attempts === undefined && !Object.hasOwn(status, 'attempt'))) {
+      state.attemptsError = 'The attempt store returned an unreadable list. Your drafts may still be on disk.';
+      return false;
+    }
+    const rows = Array.isArray(status.attempts) ? status.attempts : (status.attempt ? [status.attempt] : []);
+    state.attempts = rows.map(normalizeAttempt).filter(Boolean);
+    if (rows.length && !state.attempts.length) {
+      state.attemptsError = 'The attempt store returned unreadable records. Your drafts may still be on disk.';
+      return false;
+    }
+    state.focusedAttemptId = status.attempt ? String(status.attempt.id) : '';
+    return true;
+  }
+
+  // Opens one specific attempt from the set. Resuming runs its clock and pauses
+  // whichever attempt was running.
+  async function resumeAttemptById(attemptId) {
+    const transition = ++attemptTransition;
+    requestEpoch += 1;
+    if (state.ring?.id === attemptId) clearTimeout(ringSaveTimer);
+    const status = await safeCallBridge('ringStatus');
+    if (transition !== attemptTransition) return false;
+    if (!status || !status.ok) {
+      showToast(status?.error || 'Could not load your practice.', 'error');
+      return false;
+    }
+    const rows = Array.isArray(status.attempts) ? status.attempts : (status.attempt ? [status.attempt] : []);
+    const attempt = normalizeAttempt(rows.find((item) => item.id === attemptId));
+    if (!attempt) {
+      showToast('That attempt is no longer open.', 'error');
+      await refreshAttempts();
+      render();
+      return false;
+    }
+    const started = await safeCallBridge('ringSave', { attemptId, paused: false });
+    if (transition !== attemptTransition) return false;
+    if (!started || !started.ok) {
+      showToast(started?.error || 'Could not resume practice.', 'error');
+      return false;
+    }
+    state.ring = normalizeAttempt(started.attempt) || { ...attempt, paused: false };
+    state.rail.draft = state.ring.coachDraft ?? '';
+    state.ringUi = freshRingUi();
+    if (state.ring.feedback) {
+      state.ringUi.check = state.ring.feedback.failureKind === 'infra' && state.ring.feedback.verified === false ? 'infra' : 'current';
+      state.ringUi.checkedAnswer = state.ring.answer;
+    }
+    setRingTimer(state.ring);
+    state.currentView = 'ring';
+    await refreshAttempts();
+    render();
+    document.getElementById('exercise-title')?.focus();
+    return true;
+  }
+
+  // Opening a closing attempt cannot resume it: the server refuses every save
+  // on a result that is still being written. Load it without touching its clock
+  // and retry the result write directly, which reuses the frozen output.
+  async function loadClosingAttempt(attemptId) {
+    const transition = ++attemptTransition;
+    requestEpoch += 1;
+    if (state.ring?.id === attemptId) clearTimeout(ringSaveTimer);
+    const status = await safeCallBridge('ringStatus');
+    if (transition !== attemptTransition) return false;
+    if (!status || !status.ok) {
+      showToast(status?.error || 'Could not load your practice.', 'error');
+      return false;
+    }
+    const rows = Array.isArray(status.attempts) ? status.attempts : (status.attempt ? [status.attempt] : []);
+    const attempt = normalizeAttempt(rows.find((item) => item.id === attemptId));
+    if (!attempt) {
+      showToast('That attempt is no longer open.', 'error');
+      await refreshAttempts();
+      render();
+      return false;
+    }
+    if (!attempt.savingResult) return resumeAttemptById(attemptId);
+
+    state.ring = attempt;
+    state.rail.draft = attempt.coachDraft ?? '';
+    state.ringUi = freshRingUi();
+    state.ringUi.resultState = 'incomplete';
+    if (attempt.feedback) {
+      state.ringUi.check = attempt.feedback.failureKind === 'infra' && attempt.feedback.verified === false ? 'infra' : 'current';
+      state.ringUi.checkedAnswer = attempt.answer;
+    }
     setRingTimer(attempt);
     state.currentView = 'ring';
     render();
-    document.getElementById('exercise-title')?.focus();
+    await closeAttempt(attempt.feedback?.outcome || 'partial');
+    return true;
+  }
+
+  async function discardAttempt(attemptId) {
+    const transition = ++attemptTransition;
+    if (state.ring?.id === attemptId) clearTimeout(ringSaveTimer);
+    const response = await safeCallBridge('ringDiscard', { attemptId });
+    if (transition !== attemptTransition) return false;
+    if (!response || !response.ok) {
+      // A refused discard leaves the attempt, its job, and this page untouched.
+      showToast((response && response.error) || 'Could not discard that attempt.', 'error');
+      return false;
+    }
+    // The server cancels a job owned by the discarded attempt, so this page must
+    // stop waiting for a reply that can never land. A job owned by another
+    // attempt, or a free-form ask, keeps polling: its request epoch is untouched.
+    if (state.rail.jobAttemptId === attemptId) {
+      state.rail.pending = false;
+      state.rail.jobId = null;
+      state.rail.purpose = '';
+      state.rail.jobAttemptId = '';
+      state.ringUi.helpPending = false;
+      requestEpoch += 1;
+      updateCoachStatus();
+    }
+    if (state.ring?.id === attemptId) {
+      state.ring = null;
+      state.ringUi = freshRingUi();
+      stopRingTimer();
+    }
+    state.pendingDiscard = '';
+    await refreshAttempts();
+    render();
+    showToast('Attempt discarded. No record was written.', 'info');
+    return true;
   }
 
   let requestEpoch = 0;
@@ -2036,6 +2710,7 @@
     state.rail.pending = false;
     state.rail.purpose = '';
     state.rail.jobId = null;
+    state.rail.jobAttemptId = '';
 
     if (!response || !response.ok) {
       showToast((response && response.error) || 'The coach did not answer the help request.', 'error');
@@ -2069,8 +2744,9 @@
     checkInFlight = true;
     try {
       const epoch = ++requestEpoch;
+      const checkedAttemptId = state.ring.id;
       if (!await saveRingDraft()) return;
-      if (epoch !== requestEpoch || !state.ring) return;
+      if (epoch !== requestEpoch || state.ring?.id !== checkedAttemptId) return;
       const answer = currentAnswer();
       if (!String(answer).trim()) {
         setAnswerHint('Write an answer before checking.');
@@ -2084,8 +2760,8 @@
       syncRingInteractive();
       renderRail();
 
-      const response = await safeCallBridge('ringCheck', { attemptId: state.ring.id, answer });
-      if (epoch !== requestEpoch || !state.ring) return;
+      const response = await safeCallBridge('ringCheck', { attemptId: checkedAttemptId, answer });
+      if (epoch !== requestEpoch || state.ring?.id !== checkedAttemptId) return;
       mergeAttemptResponse(response?.attempt);
       if (response?.state === 'running') {
         state.rail.jobId = response.jobId;
@@ -2096,6 +2772,7 @@
       state.rail.pending = false;
       state.rail.purpose = '';
       state.rail.jobId = null;
+      state.rail.jobAttemptId = '';
       if (response?.feedback && currentAnswer() === state.ringUi.checkedAnswer) {
         state.ring.feedback = response.feedback;
         state.ringUi.check = response.feedback.failureKind === 'infra' && response.feedback.verified === false ? 'infra'
@@ -2119,6 +2796,7 @@
     requestEpoch += 1;
     const jobId = state.rail.jobId;
     state.rail.jobId = null;
+    state.rail.jobAttemptId = '';
     state.rail.purpose = '';
     if (jobId) await safeCallBridge('assistantCancel', { jobId });
     state.rail.pending = false;
@@ -2135,6 +2813,7 @@
     state.ringUi.check = state.ring.feedback ? state.ringUi.check : 'absent';
     stopRingTimer();
     state.currentView = 'setup';
+    await refreshAttempts();
     renderRail();
     render();
     return true;
@@ -2165,6 +2844,7 @@
     if (notes) payload.notes = notes;
 
     const response = await safeCallBridge('ringClose', payload);
+    if (state.ring?.id !== attempt.id) return;
     state.ringUi.closing = false;
 
     if (!response || !response.ok) {
@@ -2195,21 +2875,26 @@
       summary: response.summary || {},
       title: attempt.exercise?.title || attempt.title,
       bankId: attempt.bankId,
+      variantCount: Number(attempt.exercise?.variantCount || 0),
       assistance: assistanceLabel(attempt),
     };
     state.ringUi.resultState = 'idle';
     state.ring = null;
     stopRingTimer();
-    render();
-    await refreshBootstrap();
+    // Refresh first, then render once: a second paint would replace the result
+    // screen's nodes under the pointer.
+    await Promise.all([refreshAttempts(), refreshBootstrap()]);
     render();
   }
 
   async function restoreAttempt() {
-    const response = await safeCallBridge('ringStatus');
-    if (!response || !response.ok) return false;
+    const listed = await refreshAttempts();
+    if (!listed) return false;
 
-    const attempt = normalizeAttempt(response.attempt);
+    const raw = state.attempts.find((item) => item.savingResult)
+      || state.attempts.find((item) => item.id === state.focusedAttemptId)
+      || state.attempts[0] || null;
+    const attempt = normalizeAttempt(raw);
     if (!attempt) return false;
 
     state.ring = attempt;
@@ -2221,6 +2906,7 @@
     }
     if (attempt.savingResult) state.ringUi.resultState = 'incomplete';
     setRingTimer(attempt);
+    // Paused work stays on Today; only a running attempt reopens its workspace.
     state.currentView = attempt.paused ? 'setup' : 'ring';
     return true;
   }
@@ -2252,14 +2938,16 @@
     if (input) input.value = '';
     renderRail();
 
-    let response = await safeCallBridge('assistantAsk', { text, mode });
+    const attemptId = state.ring?.id || '';
+    const payload = { text, mode, ...(attemptId ? { attemptId } : {}) };
+    let response = await safeCallBridge('assistantAsk', payload);
     if (epoch !== requestEpoch) return;
     if (!response?.ok && /busy/i.test(response?.error || '')) {
       const current = await safeCallBridge('assistantJob');
       if (current?.state && current.state !== 'running') {
         await new Promise(resolve => setTimeout(resolve, 250));
         if (epoch !== requestEpoch) return;
-        response = await safeCallBridge('assistantAsk', { text, mode });
+        response = await safeCallBridge('assistantAsk', payload);
       }
     }
     if (epoch !== requestEpoch) return;
@@ -2272,6 +2960,7 @@
     }
     state.rail.pending = false;
     state.rail.purpose = '';
+    state.rail.jobAttemptId = '';
 
     let attemptUpdated = false;
     if (!response || !response.ok) {
@@ -2296,7 +2985,9 @@
   async function pollJob(jobId, purpose) {
     if (!jobId) return;
     const epoch = requestEpoch;
+    const attemptId = state.ring?.id || '';
     state.rail.jobId = jobId;
+    state.rail.jobAttemptId = attemptId;
     state.rail.pending = true;
     state.rail.purpose = purpose === 'check' ? 'check' : 'coach';
     renderRail();
@@ -2309,15 +3000,17 @@
       const result = await safeCallBridge('assistantJob');
       // A cancellation or a newer request can occur while this fetch is in
       // flight. Never let its old reply change the newer job's controls.
-      if (state.rail.jobId !== jobId || requestEpoch !== epoch) return;
+      if (state.rail.jobId !== jobId || requestEpoch !== epoch || (attemptId && state.ring?.id !== attemptId)) return;
       if (!result) continue;
       if (result.jobId !== jobId) {
-        addMessage({ role: 'system', text: 'This response was replaced in another window. Try again.', failed: true });
+        if (!attemptId || state.ring?.id === attemptId) addMessage({ role: 'system', text: 'This response was replaced in another window. Try again.', failed: true });
         break;
       }
+      if (result.attemptId && attemptId && result.attemptId !== attemptId) return;
       if (result.state === 'running') continue;
       state.rail.pending = false;
       state.rail.jobId = null;
+      state.rail.jobAttemptId = '';
       state.rail.purpose = '';
       state.ringUi.helpPending = false;
       const localAnswer = currentAnswer();
@@ -2351,6 +3044,7 @@
     await safeCallBridge('assistantCancel', { jobId });
     state.rail.pending = false;
     state.rail.jobId = null;
+    state.rail.jobAttemptId = '';
     state.rail.purpose = '';
     state.ringUi.helpPending = false;
     if (purpose === 'check' && state.ring && state.ringUi.check === 'running') {
@@ -2367,6 +3061,7 @@
     requestEpoch += 1;
     const jobId = state.rail.jobId;
     state.rail.jobId = null;
+    state.rail.jobAttemptId = '';
     const purpose = state.rail.purpose;
     state.rail.purpose = '';
     if (!jobId) {
@@ -2394,7 +3089,8 @@
   // ---------------------------------------------------------------------------
 
   async function startReview() {
-    if (!state.selectedCategories.size) {
+    const selected = state.library.selected.slice();
+    if (!state.selectedCategories.size && !selected.length) {
       showToast('Choose at least one category before starting a review.', 'error');
       return;
     }
@@ -2406,6 +3102,7 @@
       difficultyFilter: state.custom.difficultyFilter,
       selectedCategories: selectedCategoriesArray(),
     };
+    if (selected.length) { payload.slugs = selected; payload.questionCount = selected.length; }
     if (await applyGeneratedTest(payload)) render();
   }
 
@@ -2442,19 +3139,6 @@
     });
     window.history.replaceState({}, '', window.location.pathname);
     return started;
-  }
-
-  async function resumeAttempt() {
-    if (!state.ring) return false;
-    const response = await safeCallBridge('ringSave', { attemptId: state.ring.id, paused: false });
-    if (response?.ok && response.attempt) {
-      state.ring = normalizeAttempt(response.attempt);
-      state.ringUi.resultState = 'idle';
-      setRingTimer(state.ring);
-      return true;
-    }
-    showToast(response?.error || 'Could not resume practice.', 'error');
-    return false;
   }
 
   async function saveSession() {
@@ -2596,6 +3280,14 @@
       startAttempt(bankId, 'practice');
       return;
     }
+    if (action === 'try-another-variant') {
+      const bankId = state.ringUi.result?.bankId;
+      if (!bankId) { showToast('This exercise is no longer available.', 'error'); return; }
+      state.ringUi.result = null;
+      state.ringUi = freshRingUi();
+      startAttempt(bankId, 'practice', { fresh: true });
+      return;
+    }
     if (action === 'view-saved-result') {
       const fileName = state.ringUi.result?.sessionFile || '';
       const index = state.history.findIndex(session => session.fileName === fileName);
@@ -2606,8 +3298,50 @@
       return;
     }
 
+    if (action === 'resume') {
+      const id = target.dataset.attemptId || state.focusedAttemptId;
+      if (id) resumeAttemptById(id);
+      return;
+    }
+    if (action === 'retry-attempt-result') {
+      const id = target.dataset.attemptId;
+      if (id) loadClosingAttempt(id);
+      return;
+    }
+    if (action === 'discard-attempt') { state.pendingDiscard = target.dataset.attemptId || ''; render(); return; }
+    if (action === 'cancel-discard') { state.pendingDiscard = ''; render(); return; }
+    if (action === 'confirm-discard') {
+      const id = target.dataset.attemptId || state.pendingDiscard;
+      if (id) discardAttempt(id);
+      return;
+    }
+    if (action === 'toggle-theme') { cycleTheme(); return; }
+    if (action === 'library-tab') {
+      const nextTab = target.dataset.libraryTab || 'problems';
+      if (nextTab !== state.library.tab) {
+        state.library.bank = 'All';
+        state.library.difficulty = 'All';
+        state.library.status = 'All';
+        state.library.search = '';
+      }
+      state.library.tab = nextTab;
+      render();
+      return;
+    }
+    if (action === 'library-toggle-problem') {
+      const slug = target.dataset.slug || '';
+      const index = state.library.selected.indexOf(slug);
+      if (index >= 0) state.library.selected.splice(index, 1);
+      else state.library.selected.push(slug);
+      if (state.library.tab === 'review') render();
+      else refreshLibraryList();
+      return;
+    }
+    if (action === 'clear-review-selection') { state.library.selected = []; render(); return; }
     if (action === 'nav-view') {
-      navigateTo(target.dataset.view === 'roadmap' ? 'roadmap' : target.dataset.view === 'custom' ? 'custom' : 'setup');
+      const view = target.dataset.view;
+      const targetView = view === 'roadmap' ? 'roadmap' : view === 'library' ? 'library' : 'setup';
+      navigateTo(targetView);
       return;
     }
     if (action === 'open-history') { navigateTo('history'); return; }
@@ -2645,14 +3379,16 @@
       return;
     }
     if (action === 'start-attempt') {
-      if (state.ring) { showToast('Save and leave the open attempt before starting another.', 'error'); return; }
       startAttempt(target.dataset.bankId, target.dataset.mode === 'mock' ? 'mock' : 'practice');
       return;
     }
+    if (action === 'start-fresh') {
+      startAttempt(target.dataset.bankId, 'practice', { fresh: true });
+      return;
+    }
     if (action === 'open-ring') {
-      resumeAttempt().then((ok) => {
-        if (ok) { state.currentView = 'ring'; render(); document.getElementById('exercise-title')?.focus(); }
-      });
+      const id = target.dataset.attemptId || state.focusedAttemptId || state.ring?.id;
+      if (id) resumeAttemptById(id);
       return;
     }
     if (action === 'open-help') { state.ringUi.helpOpen = true; renderRail(); return; }
@@ -2709,6 +3445,9 @@
     if (field === 'countPreset') state.custom.countPreset = target.value;
     if (field === 'questionCount') state.custom.questionCount = Number(target.value || 2);
     if (field === 'difficultyFilter') state.custom.difficultyFilter = target.value;
+    if (field === 'libraryBank') { state.library.bank = target.value; refreshLibraryList(); return; }
+    if (field === 'libraryDifficulty') { state.library.difficulty = target.value; refreshLibraryList(); return; }
+    if (field === 'libraryStatus') { state.library.status = target.value; refreshLibraryList(); return; }
     render();
   }
 
@@ -2716,6 +3455,7 @@
   // region, and the action row in place, and leaves the textarea untouched.
   function handleInput(event) {
     const target = event.target;
+    if (target.id === 'library-search') { state.library.search = target.value; refreshLibraryList(); return; }
     if (target.id === 'ring-answer') {
       if (!state.ring) return;
       state.ring.answer = target.value;
@@ -2776,6 +3516,18 @@
 
   function handleGlobalKeydown(event) {
     trapFocus(event);
+    const tab = event.target.closest?.('[role="tab"][data-library-tab]');
+    if (tab && ['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) {
+      event.preventDefault();
+      const tabs = Array.from(document.querySelectorAll('[role="tab"][data-library-tab]'));
+      const index = tabs.indexOf(tab);
+      const next = event.key === 'Home' ? tabs[0]
+        : event.key === 'End' ? tabs[tabs.length - 1]
+          : tabs[(index + (event.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length];
+      next?.click();
+      next?.focus();
+      return;
+    }
     if (event.key !== 'Escape') return;
     if (state.ringUi?.resetConfirm) {
       state.ringUi.resetConfirm = false;
@@ -2793,6 +3545,7 @@
   async function retryBootstrap() {
     const payload = await safeCallBridge('bootstrap');
     if (payload) applyBootstrap(payload);
+    await refreshAttempts();
     render();
   }
 
@@ -2816,6 +3569,12 @@
     }
     document.addEventListener('keydown', handleGlobalKeydown);
     document.getElementById('coach-backdrop')?.addEventListener('click', () => closeCoach());
+
+    state.theme.choice = storedThemeChoice();
+    applyTheme();
+    window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
+      if (state.theme.choice === 'system') applyTheme();
+    });
 
     window.addEventListener('resize', () => { syncCoachVisibility(); fitCoach(); });
     window.addEventListener('scroll', fitCoach, { passive: true });

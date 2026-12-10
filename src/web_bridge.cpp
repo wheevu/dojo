@@ -18,6 +18,7 @@
 #include <QRegularExpression>
 #include <QDir>
 #include <QFileInfo>
+#include <QSaveFile>
 #include <signal.h>
 #include <unistd.h>
 
@@ -94,16 +95,21 @@ WebBridge::WebBridge(QString repoRoot, QObject *parent)
     , m_sessionStore(AppPaths::sessionsRoot(m_repoRoot))
     , m_assistantHost(m_repoRoot)
     , m_bankQueue(m_repoRoot)
+    , m_exerciseBank(m_repoRoot)
     , m_attemptLog(m_repoRoot)
 {
+    QString exerciseError;
+    if (!m_exerciseBank.load(&exerciseError)) {
+        m_exercisesError = exerciseError;
+    }
     connect(&m_assistantHost, &AssistantHost::finished, this, &WebBridge::assistantFinished);
     auto *checkpoint = new QTimer(this);
     checkpoint->setInterval(1000);
     connect(checkpoint, &QTimer::timeout, this, [this] {
-        if (!attemptIsOpen() || m_activeAttempt.paused || !m_activeAttempt.closingOutcome.isEmpty()) return;
+        if (!runningAttempt()) return;
         settleClock();
         QString error;
-        if (!persistAttempt(&error)) qWarning().noquote() << "Could not checkpoint practice time:" << error;
+        if (!persistAttempts(&error)) qWarning().noquote() << "Could not checkpoint practice time:" << error;
     });
     checkpoint->start();
     m_judgeTimeout.setSingleShot(true);
@@ -116,24 +122,35 @@ WebBridge::WebBridge(QString repoRoot, QObject *parent)
             publishJudgeFailure(fb,"Judge timed out.");
         }
     });
-    // An attempt that was still open when the app exited comes back so
-    // GET /api/ring/status can report it after a restart.
-    RingAttempt restored;
+    // Attempts that were still open when the app exited come back paused, so
+    // GET /api/ring/status can report them after a restart.
     QString restoreError;
-    if (m_attemptLog.loadActiveAttempt(&restored, &restoreError)) {
-        restored.paused = true;
-        m_activeAttempt = restored;
-        m_activeRemainderMs=restored.elapsedMillisecondsRemainder;
+    if (m_attemptLog.loadAttempts(&m_attempts, &restoreError)) {
+        m_attemptsLoaded = true;
+        for (RingAttempt &attempt : m_attempts) {
+            attempt.paused = true;
+            if (!attempt.updatedAt.isValid()) attempt.updatedAt = attempt.startedAt;
+        }
+    } else {
+        m_attemptsError = restoreError;
     }
 }
 
 WebBridge::~WebBridge()
 {
-    if (attemptIsOpen() && m_activeAttempt.closingOutcome.isEmpty()) {
+    if (runningAttempt()) {
         settleClock();
-        m_activeAttempt.paused = true;
+    }
+    bool anyOpen = false;
+    for (RingAttempt &attempt : m_attempts) {
+        if (attempt.closedOutcome.isEmpty()) {
+            attempt.paused = true;
+            anyOpen = true;
+        }
+    }
+    if (anyOpen && m_attemptsLoaded && m_attemptsError.isEmpty()) {
         QString error;
-        if (!persistAttempt(&error)) qWarning().noquote() << "Could not save practice on exit:" << error;
+        if (!persistAttempts(&error)) qWarning().noquote() << "Could not save practice on exit:" << error;
     }
     m_judgeTimeout.stop();
     if(m_judgeProcess && m_judgeProcess->state()!=QProcess::NotRunning){
@@ -168,6 +185,12 @@ QVariantMap WebBridge::bootstrap()
     payload["progress"] = progressPayload(sessions);
     payload["queue"] = queuePayload();
     const RoadmapInfo mapInfo = roadmap();
+    QList<BankRow> bankRows = m_bankQueue.rows();
+    QString reviewError;
+    const auto reviewEntries = m_attemptLog.entries(&reviewError);
+    QHash<QString, QString> reviewStatuses;
+    for (const ReviewLogEntry &entry : reviewEntries) if (!entry.id.isEmpty()) reviewStatuses[entry.id] = entry.statusAfter();
+    for (BankRow &row : bankRows) if (reviewStatuses.contains(row.id)) row.status = reviewStatuses.value(row.id);
     QVariantList roadmapItems;
     for (const RoadmapStage &stage : mapInfo.stages) {
         const QString title = stage.number == 0 ? QStringLiteral("Starting point") : stage.name;
@@ -184,9 +207,11 @@ QVariantMap WebBridge::bootstrap()
             {"defaultStatus", stage.defaultStatus},
             {"details", stage.details},
             {"calibrationPrerequisite", stage.number == 0 ? mapInfo.calibrationPrerequisite : QString()},
+            {"anchorRows", anchorRowsFor(stage.anchors, bankRows)},
             {"gateEvaluated", false}});
     }
     payload["roadmap"] = roadmapItems;
+    payload["library"] = libraryPayload();
     QVariantMap roadmapMeta;
     roadmapMeta["ok"] = mapInfo.ok;
     if (!mapInfo.ok) {
@@ -354,24 +379,68 @@ void WebBridge::openUrl(const QString &url)
 
 QVariantMap WebBridge::ringStatus()
 {
+    if (!m_attemptsError.isEmpty()) return {{"ok", false}, {"error", m_attemptsError}};
     QString error;
-    if(attemptIsOpen() && !settleClock()) return {{"ok",false},{"error","Could not snapshot active timer."}};
-    if(attemptIsOpen() && !persistAttempt(&error)) return {{"ok",false},{"error",error}};
+    if (!settleClock()) return {{"ok", false}, {"error", "Could not snapshot the running timer."}};
+    if (!m_attempts.isEmpty() && !persistAttempts(&error)) return {{"ok", false}, {"error", error}};
+
+    QList<RingAttempt> ordered = m_attempts;
+    std::sort(ordered.begin(), ordered.end(), [](const RingAttempt &left, const RingAttempt &right) {
+        if (left.startedAt != right.startedAt) return left.startedAt > right.startedAt;
+        return left.updatedAt > right.updatedAt;
+    });
+
+    QVariantList attempts;
+    for (const RingAttempt &attempt : ordered) {
+        if (!attempt.closedOutcome.isEmpty()) continue;
+        attempts.append(attemptToMap(attempt));
+    }
+
+    RingAttempt *focused = focusedAttempt();
     QVariantMap response;
     response["ok"] = true;
-    response["attempt"] = (m_activeAttempt.id.isEmpty() || !m_activeAttempt.closedOutcome.isEmpty()) ? QVariant() : attemptToMap(m_activeAttempt);
+    response["attempt"] = focused ? QVariant(attemptToMap(*focused)) : QVariant();
+    response["attempts"] = attempts;
     return response;
 }
 
-bool WebBridge::loadExercise(const QString &id, QVariantMap *exercise, QString *error) const
+QHash<QString, VariantUse> WebBridge::variantHistory(const QString &moduleId) const
 {
-    QFile file(QDir(m_repoRoot).filePath("practice/exercises.json"));
-    if (!file.open(QIODevice::ReadOnly)) { if(error)*error="Could not read practice/exercises.json"; return false; }
-    const auto doc=QJsonDocument::fromJson(file.readAll());
-    for (const auto &v: doc.object().value("exercises").toArray()) {
-        auto e=v.toObject().toVariantMap(); if(e.value("id").toString()==id){*exercise=e;return true;}
+    QHash<QString, VariantUse> history;
+    const QList<ReviewLogEntry> entries = m_attemptLog.entries();
+    for (const ReviewLogEntry &entry : entries) {
+        if (entry.id.compare(moduleId, Qt::CaseInsensitive) != 0) {
+            continue;
+        }
+        // Older entries predate variant ids. Their only exercise was the first
+        // variant, which keeps the row id, so the fallback is exact.
+        const QString variantId = entry.exercise.isEmpty() ? entry.id : entry.exercise;
+        VariantUse &use = history[variantId];
+        ++use.attempts;
+        const QDate date = QDate::fromString(entry.date, Qt::ISODate);
+        if (date.isValid()) {
+            const QDateTime stamp(date, QTime(0, 0));
+            if (!use.lastAt.isValid() || stamp > use.lastAt) {
+                use.lastAt = stamp;
+            }
+        }
     }
-    if(error)*error="No curated exercise for this row"; return false;
+    for (const RingAttempt &attempt : m_attempts) {
+        if (attempt.logWritten || attempt.bankId.compare(moduleId, Qt::CaseInsensitive) != 0) {
+            continue;
+        }
+        const QString variantId = attempt.exercise.value("id").toString();
+        if (variantId.isEmpty()) {
+            continue;
+        }
+        VariantUse &use = history[variantId];
+        ++use.attempts;
+        const QDateTime stamp = attempt.updatedAt.isValid() ? attempt.updatedAt : attempt.startedAt;
+        if (stamp.isValid() && (!use.lastAt.isValid() || stamp > use.lastAt)) {
+            use.lastAt = stamp;
+        }
+    }
+    return history;
 }
 
 QVariantMap WebBridge::publicExercise(const QVariantMap &e, bool reveal) const
@@ -379,7 +448,64 @@ QVariantMap WebBridge::publicExercise(const QVariantMap &e, bool reveal) const
     QVariantMap out=e; if(!reveal){out.remove("expectedOutput");out.remove("explanation");} return out;
 }
 
-bool WebBridge::attemptIsOpen() const { return !m_activeAttempt.id.isEmpty() && m_activeAttempt.closedOutcome.isEmpty(); }
+RingAttempt *WebBridge::findAttempt(const QString &id)
+{
+    for (RingAttempt &attempt : m_attempts) {
+        if (attempt.id == id) return &attempt;
+    }
+    return nullptr;
+}
+
+RingAttempt *WebBridge::runningAttempt()
+{
+    if (m_runningAttemptId.isEmpty()) return nullptr;
+    RingAttempt *attempt = findAttempt(m_runningAttemptId);
+    if (!attempt || attempt->paused || !attempt->closedOutcome.isEmpty() || !attempt->closingOutcome.isEmpty()) {
+        m_runningAttemptId.clear();
+        m_attemptClock.invalidate();
+        return nullptr;
+    }
+    return attempt;
+}
+
+RingAttempt *WebBridge::focusedAttempt()
+{
+    if (RingAttempt *running = runningAttempt()) return running;
+    RingAttempt *best = nullptr;
+    for (RingAttempt &attempt : m_attempts) {
+        if (!attempt.closedOutcome.isEmpty()) continue;
+        if (!best
+            || attempt.updatedAt > best->updatedAt
+            || (attempt.updatedAt == best->updatedAt && attempt.startedAt > best->startedAt)) {
+            best = &attempt;
+        }
+    }
+    return best;
+}
+
+void WebBridge::pauseRunningAttempts(QStringList *pausedIds)
+{
+    RingAttempt *running = runningAttempt();
+    if (!running) {
+        m_runningAttemptId.clear();
+        m_attemptClock.invalidate();
+        m_activeRemainderMs = 0;
+        return;
+    }
+    if (!settleClock()) return;
+    running->paused = true;
+    running->updatedAt = QDateTime::currentDateTime();
+    if (pausedIds) *pausedIds << running->id;
+    m_runningAttemptId.clear();
+    m_attemptClock.invalidate();
+    m_activeRemainderMs = 0;
+}
+
+bool WebBridge::persistAttempts(QString *error)
+{
+    return m_attemptLog.saveAttempts(m_attempts, error);
+}
+
 bool WebBridge::jobRunning() const
 {
     return m_job.value("state").toString()==QLatin1String("running")
@@ -407,35 +533,39 @@ void WebBridge::publishJudgeFailure(const QVariantMap &feedback, const QString &
     m_job["state"]="error";
     m_job["error"]=error;
     m_job["feedback"]=feedback;
-    if(!attemptIsOpen() || m_activeAttempt.id!=m_jobAttemptId)return;
-    if(m_activeAttempt.answer!=m_job.value("checkedAnswer").toString())return;
-    m_activeAttempt.feedback=feedback;
+    RingAttempt *attempt = findAttempt(m_jobAttemptId);
+    if(!attempt || !attempt->closingOutcome.isEmpty())return;
+    if(attempt->answer!=m_job.value("checkedAnswer").toString())return;
+    attempt->feedback=feedback;
+    attempt->updatedAt=QDateTime::currentDateTime();
     QString saveError;
-    if(!persistAttempt(&saveError))m_job["error"]=saveError;
+    if(!persistAttempts(&saveError))m_job["error"]=saveError;
 }
-bool WebBridge::persistAttempt(QString *error) { return m_attemptLog.saveActiveAttempt(m_activeAttempt,error); }
 bool WebBridge::settleClock()
 {
-    if(m_activeAttempt.paused || !m_attemptClock.isValid()) return true;
+    RingAttempt *running = runningAttempt();
+    if (!running || running->paused || !m_attemptClock.isValid()) return true;
     m_activeRemainderMs += m_attemptClock.elapsed();
     const int wholeSeconds=static_cast<int>(m_activeRemainderMs/1000);
     m_activeRemainderMs%=1000;
-    m_activeAttempt.elapsedMillisecondsRemainder=static_cast<int>(m_activeRemainderMs);
-    if(wholeSeconds>0){m_activeAttempt.elapsedSeconds+=wholeSeconds;m_activeAttempt.remainingSeconds=qMax(0,m_activeAttempt.remainingSeconds-wholeSeconds);}
+    running->elapsedMillisecondsRemainder=static_cast<int>(m_activeRemainderMs);
+    if(wholeSeconds>0){running->elapsedSeconds+=wholeSeconds;running->remainingSeconds=qMax(0,running->remainingSeconds-wholeSeconds);}
     m_attemptClock.restart();
     return true;
 }
 
-bool WebBridge::startJudge(const QString &answer, QString *error)
+bool WebBridge::startJudge(const QString &attemptId, const QString &answer, QString *error)
 {
     if(jobRunning()){if(error)*error="assistant is busy";return false;}
+    RingAttempt *attempt = findAttempt(attemptId);
+    if(!attempt){if(error)*error="no open attempt with that id";return false;}
     QString executable=qEnvironmentVariable("DOJO_JUDGE_BIN");
     if(executable.isEmpty()){
         const QStringList candidates={"judge/build/judge","build/judge/judge"};
         for(const QString &candidate:candidates){const QString path=QDir(m_repoRoot).filePath(candidate);if(QFileInfo(path).isExecutable()){executable=path;break;}}
     }
     if(executable.isEmpty() || !QFileInfo(executable).isExecutable()){if(error)*error="Judge executable not found or not executable.";return false;}
-    const QString fixture=m_activeAttempt.exercise.value("judgeProblem").toString();
+    const QString fixture=attempt->exercise.value("judgeProblem").toString();
     const QString root=QFileInfo(m_repoRoot).canonicalFilePath();
     const QString problem=QFileInfo(QDir(m_repoRoot).filePath(fixture)).canonicalFilePath();
     if(root.isEmpty() || problem.isEmpty() || !problem.startsWith(root+QDir::separator())){if(error)*error="Trusted judge fixture must resolve inside the repository.";return false;}
@@ -448,7 +578,8 @@ bool WebBridge::startJudge(const QString &answer, QString *error)
 
     const QString jobId=QUuid::createUuid().toString(QUuid::WithoutBraces);
     m_job={{"jobId",jobId},{"purpose","check"},{"state","running"},{"checkedAnswer",answer}};
-    m_jobAttemptId=m_activeAttempt.id;
+    m_jobAttemptId=attemptId;
+    m_job["attemptId"] = attemptId;
     m_judgeStdout.clear();m_judgeStderr.clear();
     auto *process=new QProcess(this);m_judgeProcess=process;
     process->setWorkingDirectory(m_repoRoot);
@@ -547,12 +678,14 @@ bool WebBridge::startJudge(const QString &answer, QString *error)
         if(hasMismatch)feedback["mismatch"]=mismatch;
         if(hasExitCode)feedback["exitCode"]=caseExitCode;
         if(hasSignal)feedback["signal"]=caseSignal;
-        const bool current=attemptIsOpen() && m_activeAttempt.id==m_jobAttemptId && m_activeAttempt.answer==m_job.value("checkedAnswer").toString();
+        RingAttempt *checked = findAttempt(m_jobAttemptId);
+        const bool current=checked && checked->closingOutcome.isEmpty() && checked->answer==m_job.value("checkedAnswer").toString();
         if(current){
-            m_activeAttempt.feedback=feedback;
+            checked->feedback=feedback;
+            checked->updatedAt=QDateTime::currentDateTime();
             m_job["feedback"]=feedback;
-            QString saveError;if(!persistAttempt(&saveError)){m_job["state"]="error";m_job["error"]=saveError;process->deleteLater();return;}
-            m_job["attempt"]=attemptToMap(m_activeAttempt);
+            QString saveError;if(!persistAttempts(&saveError)){m_job["state"]="error";m_job["error"]=saveError;process->deleteLater();return;}
+            m_job["attempt"]=attemptToMap(*checked);
         }else{
             m_job["feedback"]=QVariantMap{{"kind","error"},{"summary","Answer changed while the check was running. Check again."},{"details","This result belongs to an earlier answer."},{"verified",false},{"outcome","partial"}};
         }
@@ -565,38 +698,63 @@ bool WebBridge::startJudge(const QString &answer, QString *error)
 
 QVariantMap WebBridge::ringSave(const QVariantMap &p)
 {
-    if(!attemptIsOpen() || p.value("attemptId").toString()!=m_activeAttempt.id)return {{"ok",false},{"error","no open attempt with that id"}};
-    if (!m_activeAttempt.closingOutcome.isEmpty()) return {{"ok", false}, {"error", "Finish saving this result before editing it."}};
-    if(p.contains("answer") && p.value("answer").toString()!=m_activeAttempt.answer){m_activeAttempt.answer=p.value("answer").toString();m_activeAttempt.feedback.clear();m_activeAttempt.checklistShown=false;}
-    if(p.contains("notes"))m_activeAttempt.notes=p.value("notes").toString();
-    if(p.contains("coachDraft"))m_activeAttempt.coachDraft=p.value("coachDraft").toString();
-    const bool wasPaused=m_activeAttempt.paused;
+    if (!m_attemptsError.isEmpty()) return {{"ok", false}, {"error", m_attemptsError}};
+    settleClock();
+    const QList<RingAttempt> before = m_attempts;
+    const QString beforeRunning = m_runningAttemptId;
+    const qint64 beforeRemainder = m_activeRemainderMs;
+    RingAttempt *attempt = findAttempt(p.value("attemptId").toString());
+    if (!attempt || !attempt->closedOutcome.isEmpty()) return {{"ok",false},{"error","no open attempt with that id"}};
+    if (!attempt->closingOutcome.isEmpty()) return {{"ok", false}, {"error", "Finish saving this result before editing it."}};
+    if(p.contains("answer") && p.value("answer").toString()!=attempt->answer){attempt->answer=p.value("answer").toString();attempt->feedback.clear();attempt->checklistShown=false;}
+    if(p.contains("notes"))attempt->notes=p.value("notes").toString();
+    if(p.contains("coachDraft"))attempt->coachDraft=p.value("coachDraft").toString();
+    const bool wasPaused=attempt->paused;
     const bool wantsPaused=p.contains("paused")?p.value("paused").toBool():wasPaused;
-    if(wantsPaused && !wasPaused && jobRunning() && m_jobAttemptId==m_activeAttempt.id)assistantCancel({{"jobId",m_job.value("jobId")}});
-    if(!wasPaused)settleClock();
-    m_activeAttempt.paused=wantsPaused;
-    if(wantsPaused)m_attemptClock.invalidate();
-    else if(wasPaused)m_attemptClock.start();
-    QString err; if(!persistAttempt(&err))return {{"ok",false},{"error",err}};
-    return {{"ok",true},{"attempt",attemptToMap(m_activeAttempt)}};
+    const bool cancelJob = wantsPaused && !wasPaused && jobRunning() && m_jobAttemptId==attempt->id;
+    if(wantsPaused && !wasPaused){
+        settleClock();
+        attempt->paused=true;
+        if(m_runningAttemptId==attempt->id){m_runningAttemptId.clear();m_attemptClock.invalidate();m_activeRemainderMs=0;}
+    }else if(!wantsPaused && wasPaused){
+        // Resuming this attempt pauses whichever attempt was running.
+        pauseRunningAttempts();
+        attempt->paused=false;
+        m_runningAttemptId=attempt->id;
+        m_activeRemainderMs=attempt->elapsedMillisecondsRemainder;
+        m_attemptClock.start();
+    }
+    attempt->updatedAt=QDateTime::currentDateTime();
+    QString err; if(!persistAttempts(&err)){
+        m_attempts = before;
+        m_runningAttemptId = beforeRunning;
+        m_activeRemainderMs = beforeRemainder;
+        if (!beforeRunning.isEmpty()) m_attemptClock.start(); else m_attemptClock.invalidate();
+        return {{"ok",false},{"error",err}};
+    }
+    if (cancelJob) assistantCancel({{"jobId",m_job.value("jobId")}});
+    return {{"ok",true},{"attempt",attemptToMap(*attempt)}};
 }
 
 QVariantMap WebBridge::ringCheck(const QVariantMap &p)
 {
-    if(!attemptIsOpen() || p.value("attemptId").toString()!=m_activeAttempt.id)return {{"ok",false},{"error","no open attempt with that id"}};
-    if (!m_activeAttempt.closingOutcome.isEmpty()) return {{"ok", false}, {"error", "Finish saving this result before checking again."}};
+    if (!m_attemptsError.isEmpty()) return {{"ok", false}, {"error", m_attemptsError}};
+    RingAttempt *attempt = findAttempt(p.value("attemptId").toString());
+    if (!attempt || !attempt->closedOutcome.isEmpty()) return {{"ok",false},{"error","no open attempt with that id"}};
+    if (!attempt->closingOutcome.isEmpty()) return {{"ok", false}, {"error", "Finish saving this result before checking again."}};
     const QString answer=p.value("answer").toString();
     if(answer.trimmed().isEmpty())return {{"ok",false},{"error","answer is required"}};
     if(answer.toUtf8().size()>256*1024)return {{"ok",false},{"error","answer exceeds the 256 KiB limit"}};
     if(jobRunning())return {{"ok",false},{"error","assistant is busy"}};
     settleClock();
-    m_activeAttempt.answer=answer;
-    m_activeAttempt.feedback.clear();
-    m_activeAttempt.checklistShown=false;
-    const QString kind=m_activeAttempt.exercise.value("answerKind").toString();
+    attempt->answer=answer;
+    attempt->feedback.clear();
+    attempt->checklistShown=false;
+    attempt->updatedAt=QDateTime::currentDateTime();
+    const QString kind=attempt->exercise.value("answerKind").toString();
     if(kind=="code"){
         QString error;
-        if(!startJudge(answer,&error)){
+        if(!startJudge(attempt->id, answer, &error)){
             m_job.clear();m_jobAttemptId.clear();
             // The check never started, so nothing about the answer was measured.
             // It becomes an infrastructure failure: the browser can offer Retry
@@ -604,44 +762,65 @@ QVariantMap WebBridge::ringCheck(const QVariantMap &p)
             const QVariantMap feedback{{"kind","error"},{"summary","Could not run this check. Try again."},
                 {"details","The judge could not start on this machine."},{"diagnostics",error},
                 {"verified",false},{"outcome","fail"},{"failureKind","infra"}};
-            m_activeAttempt.feedback=feedback;
+            attempt->feedback=feedback;
             QString saveError;
-            if(!persistAttempt(&saveError))return {{"ok",false},{"error",saveError}};
-            return {{"ok",true},{"attempt",attemptToMap(m_activeAttempt)},{"feedback",feedback}};
+            if(!persistAttempts(&saveError))return {{"ok",false},{"error",saveError}};
+            return {{"ok",true},{"attempt",attemptToMap(*attempt)},{"feedback",feedback}};
         }
-        if(!persistAttempt(&error)){assistantCancel({{"jobId",m_job.value("jobId")}});return {{"ok",false},{"error",error}};}
-        return {{"ok",true},{"jobId",m_job.value("jobId")},{"state","running"},{"attempt",attemptToMap(m_activeAttempt)}};
+        if(!persistAttempts(&error)){assistantCancel({{"jobId",m_job.value("jobId")}});return {{"ok",false},{"error",error}};}
+        return {{"ok",true},{"jobId",m_job.value("jobId")},{"state","running"},{"attemptId",attempt->id},{"attempt",attemptToMap(*attempt)}};
     }
     QVariantMap feedback;
     feedback["verified"]=false;feedback["outcome"]="partial";
     if(kind=="explain"){
         feedback["kind"]="self-review";feedback["summary"]="Compare your answer with this checklist.";
-        feedback["checklist"]=m_activeAttempt.exercise.value("checklist");m_activeAttempt.checklistShown=true;
+        feedback["checklist"]=attempt->exercise.value("checklist");attempt->checklistShown=true;
     }else if(kind=="output"){
-        const QStringList expected=m_activeAttempt.exercise.value("expectedOutput").toString().simplified().split(' ',Qt::SkipEmptyParts);
+        const QStringList expected=attempt->exercise.value("expectedOutput").toString().simplified().split(' ',Qt::SkipEmptyParts);
         const QStringList actual=answer.simplified().split(' ',Qt::SkipEmptyParts);
         const bool correct=expected==actual;
         feedback["kind"]=correct?"correct":"incorrect";feedback["summary"]=correct?"Output matches.":"Output does not match.";
         feedback["verified"]=true;feedback["outcome"]=correct?"pass":"fail";
-        feedback["expectedOutput"]=m_activeAttempt.exercise.value("expectedOutput");
-        feedback["details"]=m_activeAttempt.exercise.value("explanation");
-        if(!correct)m_activeAttempt.answerRevealed=true;
+        feedback["expectedOutput"]=attempt->exercise.value("expectedOutput");
+        feedback["details"]=attempt->exercise.value("explanation");
+        if(!correct)attempt->answerRevealed=true;
     }else return {{"ok",false},{"error","unsupported exercise answer kind"}};
-    m_activeAttempt.feedback=feedback;
-    QString error;if(!persistAttempt(&error))return {{"ok",false},{"error",error}};
-    return {{"ok",true},{"attempt",attemptToMap(m_activeAttempt)},{"feedback",feedback}};
+    attempt->feedback=feedback;
+    QString error;if(!persistAttempts(&error))return {{"ok",false},{"error",error}};
+    return {{"ok",true},{"attempt",attemptToMap(*attempt)},{"feedback",feedback}};
 }
 
 QVariantMap WebBridge::ringStart(const QVariantMap &payload)
 {
-    if (!m_activeAttempt.id.isEmpty() && m_activeAttempt.closedOutcome.isEmpty()) {
-        return {{"ok", false}, {"error", QStringLiteral("An attempt is already open. Save and leave or close it first.")}};
-    }
+    if (!m_attemptsError.isEmpty()) return {{"ok", false}, {"error", m_attemptsError}};
     const QString bankId = payload.value("bankId").toString().trimmed();
     const QString mode = payload.value("mode").toString().trimmed().toLower();
+    const bool fresh = payload.value("fresh").toBool();
+    const QString requestedExerciseId = payload.value("exerciseId").toString().trimmed();
 
     if (mode != QLatin1String("practice") && mode != QLatin1String("mock")) {
         return {{"ok", false}, {"error", QStringLiteral("mode must be practice or mock.")}};
+    }
+    if (fresh && !requestedExerciseId.isEmpty()) {
+        return {{"ok", false}, {"error", QStringLiteral("Choose a fresh variant or a named exercise, not both.")}};
+    }
+
+    // A repeated click on the same exercise returns the attempt already open
+    // for it instead of creating a duplicate. A fresh start bypasses this so a
+    // paused draft can stay paused while another variant opens beside it.
+    if (!fresh) {
+        for (const RingAttempt &existing : m_attempts) {
+            if (existing.closedOutcome.isEmpty() && existing.closingOutcome.isEmpty()
+                && existing.bankId.compare(bankId, Qt::CaseInsensitive) == 0
+                && existing.mode == mode) {
+                if (!requestedExerciseId.isEmpty()
+                    && existing.exercise.value("id").toString().compare(requestedExerciseId, Qt::CaseInsensitive) != 0) {
+                    continue;
+                }
+                return {{"ok", true}, {"attempt", attemptToMap(existing)}, {"reused", true},
+                        {"pausedAttemptIds", QVariantList{}}};
+            }
+        }
     }
 
     BankRow row;
@@ -650,92 +829,148 @@ QVariantMap WebBridge::ringStart(const QVariantMap &payload)
         return {{"ok", false}, {"error", QStringLiteral("Unknown bank row: %1").arg(bankId)}};
     }
 
+    const bool hasModule = m_exerciseBank.hasModule(bankId);
+    if (!m_exercisesError.isEmpty() && (fresh || !requestedExerciseId.isEmpty())) {
+        return {{"ok", false}, {"error", m_exercisesError}};
+    }
+    if (!requestedExerciseId.isEmpty() && !hasModule) {
+        return {{"ok", false}, {"error", QStringLiteral("This row has no curated exercise variants.")}};
+    }
+    if (fresh) {
+        if (!hasModule) {
+            return {{"ok", false}, {"error", QStringLiteral("This row has no exercise variants.")}};
+        }
+        if (m_exerciseBank.variantCount(bankId) < 2) {
+            return {{"ok", false}, {"error", QStringLiteral("This row has only one exercise.")}};
+        }
+    }
+
     RingAttempt attempt = makeAttempt(row, mode);
     attempt.durationSeconds=qMax(1,payload.value("durationSeconds",720).toInt()); attempt.remainingSeconds=attempt.durationSeconds;
     QVariantMap exercise; QString exerciseError;
-    if(loadExercise(bankId,&exercise,&exerciseError)) attempt.exercise=exercise;
-    else {attempt.exercise={{"id",bankId},{"title",attempt.title},{"summary","Explanation and self-review only; this row has no curated exercise."},{"prompt",attempt.prompt},{"code",""},{"answerKind","explain"},{"starter",""},{"placeholder","Write your reasoning."},{"checklist",QVariantList{attempt.passCondition}}};}
+    if (!requestedExerciseId.isEmpty()) {
+        if (!m_exerciseBank.variant(bankId, requestedExerciseId, &exercise, &exerciseError)) {
+            return {{"ok", false}, {"error", exerciseError}};
+        }
+        attempt.exercise = exercise;
+    } else if (hasModule) {
+        exercise = m_exerciseBank.choose(bankId, variantHistory(bankId), &exerciseError);
+        if (exercise.isEmpty()) {
+            return {{"ok", false}, {"error", exerciseError}};
+        }
+        attempt.exercise = exercise;
+    } else {
+        attempt.exercise={{"id",bankId},{"title",attempt.title},{"summary","Explanation and self-review only; this row has no curated exercise."},{"prompt",attempt.prompt},{"code",""},{"answerKind","explain"},{"starter",""},{"placeholder","Write your reasoning."},{"checklist",QVariantList{attempt.passCondition}}};
+    }
     if(!attempt.exercise.value("title").toString().isEmpty())attempt.title=attempt.exercise.value("title").toString();
     attempt.answer = attempt.exercise.value("starter").toString();
-    if (!m_attemptLog.saveActiveAttempt(attempt, &errorMessage)) {
-        return {{"ok", false}, {"error", errorMessage}};
-    }
+    attempt.updatedAt = QDateTime::currentDateTime();
 
-    m_activeAttempt = attempt;
-    m_activeAttempt.paused=false;
+    settleClock();
+    const QList<RingAttempt> previousAttempts = m_attempts;
+    const QString previousRunningId = m_runningAttemptId;
+    const qint64 previousRemainder = m_activeRemainderMs;
+    QStringList paused;
+    pauseRunningAttempts(&paused);
+
+    attempt.paused=false;
+    m_attempts.append(attempt);
+    m_runningAttemptId=attempt.id;
     m_activeRemainderMs=0;
     m_attemptClock.start();
 
+    if (!persistAttempts(&errorMessage)) {
+        m_attempts = previousAttempts;
+        m_runningAttemptId = previousRunningId;
+        m_activeRemainderMs = previousRemainder;
+        if (!previousRunningId.isEmpty()) m_attemptClock.start();
+        else m_attemptClock.invalidate();
+        return {{"ok", false}, {"error", errorMessage}};
+    }
+
+    QVariantList pausedList;
+    for (const QString &id : paused) pausedList << id;
+
     QVariantMap response;
     response["ok"] = true;
-    response["attempt"] = attemptToMap(attempt);
+    response["attempt"] = attemptToMap(m_attempts.last());
+    response["reused"] = false;
+    response["pausedAttemptIds"] = pausedList;
     return response;
 }
 
 QVariantMap WebBridge::ringHelp(const QVariantMap &payload)
 {
+    if (!m_attemptsError.isEmpty()) return {{"ok", false}, {"error", m_attemptsError}};
     const QString attemptId = payload.value("attemptId").toString();
     const QString kind = payload.value("kind").toString().trimmed().toLower();
-    if (!m_activeAttempt.closingOutcome.isEmpty()) return {{"ok", false}, {"error", "Finish saving this result before asking for help."}};
+    RingAttempt *attempt = attemptId.isEmpty() ? focusedAttempt() : findAttempt(attemptId);
 
-    if (!attemptIsOpen() || (!attemptId.isEmpty() && attemptId != m_activeAttempt.id)) {
+    if (!attempt || !attempt->closedOutcome.isEmpty()) {
         if (m_closedAttemptIds.contains(attemptId)) {
             return {{"ok", false}, {"error", QStringLiteral("attempt already closed")}};
         }
         return {{"ok", false}, {"error", QStringLiteral("there is no open attempt with that id")}};
     }
+    if (!attempt->closingOutcome.isEmpty()) return {{"ok", false}, {"error", "Finish saving this result before asking for help."}};
 
     if (kind != QLatin1String("hint") && kind != QLatin1String("answer")) {
         return {{"ok", false}, {"error", QStringLiteral("kind must be hint or answer.")}};
     }
-    const bool fixed=m_activeAttempt.exercise.contains(kind=="hint"?"hint":"explanation");
+    const bool fixed=attempt->exercise.contains(kind=="hint"?"hint":"explanation");
     if(!fixed && jobRunning())return {{"ok",false},{"error","assistant is busy"}};
 
     AssistantHelpRequest request;
-    request.bankId = m_activeAttempt.bankId;
-    request.prompt = m_activeAttempt.prompt;
-    request.passCondition = m_activeAttempt.passCondition;
+    request.bankId = attempt->bankId;
+    request.prompt = attempt->prompt;
+    request.passCondition = attempt->passCondition;
     request.fullAnswer = kind == QLatin1String("answer");
 
     QVariantMap question{{"kind",kind+"-request"},{"text",kind}};
-    m_activeAttempt.helpHistory.append(question);
+    attempt->helpHistory.append(question);
     if(fixed){
-        QString reply = m_activeAttempt.exercise.value(kind == "hint" ? "hint" : "explanation").toString();
-        if (kind == "answer" && m_activeAttempt.exercise.value("answerKind") == "output") {
+        QString reply = attempt->exercise.value(kind == "hint" ? "hint" : "explanation").toString();
+        if (kind == "answer" && attempt->exercise.value("answerKind") == "output") {
             reply = QStringLiteral("Expected output:\n```text\n%1\n```\n\n%2")
-                        .arg(m_activeAttempt.exercise.value("expectedOutput").toString(), reply);
+                        .arg(attempt->exercise.value("expectedOutput").toString(), reply);
         }
         const QString stamp=QDateTime::currentDateTime().toString(Qt::ISODate);
-        if(kind=="hint"){++m_activeAttempt.hintCount;m_activeAttempt.hints<<QStringLiteral("hint at %1").arg(stamp);}else{m_activeAttempt.answerRevealed=true;m_activeAttempt.hints<<QStringLiteral("answer revealed at %1").arg(stamp);}
-        m_activeAttempt.assisted=true;
-        m_activeAttempt.helpHistory.append(QVariantMap{{"kind",kind+"-reply"},{"text",reply}});
-        QString error; if(!persistAttempt(&error))return {{"ok",false},{"error",error}};
-        return {{"ok",true},{"reply",reply},{"attempt",attemptToMap(m_activeAttempt)}};
+        if(kind=="hint"){++attempt->hintCount;attempt->hints<<QStringLiteral("hint at %1").arg(stamp);}else{attempt->answerRevealed=true;attempt->hints<<QStringLiteral("answer revealed at %1").arg(stamp);}
+        attempt->assisted=true;
+        attempt->updatedAt=QDateTime::currentDateTime();
+        attempt->helpHistory.append(QVariantMap{{"kind",kind+"-reply"},{"text",reply}});
+        QString error; if(!persistAttempts(&error))return {{"ok",false},{"error",error}};
+        return {{"ok",true},{"reply",reply},{"attempt",attemptToMap(*attempt)}};
     }
     const QString jid=QUuid::createUuid().toString(QUuid::WithoutBraces);
     m_job={{"jobId",jid},{"purpose","coach"},{"state","running"},{"helpKind",kind}};
-    m_jobAttemptId=m_activeAttempt.id;
-    m_assistantHost.setContextKey(m_activeAttempt.id+":"+m_activeAttempt.mode);
+    m_jobAttemptId=attempt->id;
+    m_job["attemptId"] = attempt->id;
+    m_assistantHost.setContextKey(attempt->id+":"+attempt->mode);
     if(!m_assistantHost.startHelp(request,jid)){m_job.clear();m_jobAttemptId.clear();return {{"ok",false},{"error","Could not start assistant"}};}
     const QString stamp=QDateTime::currentDateTime().toString(Qt::ISODate);
-    if(kind=="hint"){++m_activeAttempt.hintCount;m_activeAttempt.hints<<QStringLiteral("hint at %1").arg(stamp);}
-    else {m_activeAttempt.answerRevealed=true;m_activeAttempt.hints<<QStringLiteral("answer revealed at %1").arg(stamp);}
-    m_activeAttempt.assisted=true;
-    QString error; if(!persistAttempt(&error)){m_assistantHost.cancel();m_job.clear();return {{"ok",false},{"error",error}};}
-    m_job["attempt"]=attemptToMap(m_activeAttempt);
-    return {{"ok",true},{"jobId",jid},{"state","running"},{"attempt",attemptToMap(m_activeAttempt)}};
+    if(kind=="hint"){++attempt->hintCount;attempt->hints<<QStringLiteral("hint at %1").arg(stamp);}
+    else {attempt->answerRevealed=true;attempt->hints<<QStringLiteral("answer revealed at %1").arg(stamp);}
+    attempt->assisted=true;
+    attempt->updatedAt=QDateTime::currentDateTime();
+    QString error; if(!persistAttempts(&error)){m_assistantHost.cancel();m_job.clear();return {{"ok",false},{"error",error}};}
+    m_job["attempt"]=attemptToMap(*attempt);
+    return {{"ok",true},{"jobId",jid},{"state","running"},{"attemptId",attempt->id},{"attempt",attemptToMap(*attempt)}};
 }
 
-QVariantMap WebBridge::startCoachJob(const QString &text, AssistantMode mode,const QString &purpose)
+QVariantMap WebBridge::startCoachJob(const QString &text, AssistantMode mode,const QString &purpose,const QString &attemptId)
 {
     if(jobRunning())return {{"ok",false},{"error","assistant is busy"}};
     const QString id=QUuid::createUuid().toString(QUuid::WithoutBraces);
-    const bool associated=attemptIsOpen();
+    RingAttempt *attempt = attemptId.isEmpty() ? focusedAttempt() : findAttempt(attemptId);
+    if (!attemptId.isEmpty() && (!attempt || !attempt->closedOutcome.isEmpty())) return {{"ok",false},{"error","no open attempt with that id"}};
+    const bool associated = attempt && attempt->closingOutcome.isEmpty();
     m_job={{"jobId",id},{"purpose",purpose},{"state","running"}};
-    m_jobAttemptId=associated?m_activeAttempt.id:QString();
-    m_assistantHost.setContextKey(associated?m_activeAttempt.id+":"+m_activeAttempt.mode:QStringLiteral("free:%1").arg(static_cast<int>(mode)));
+    m_jobAttemptId=associated?attempt->id:QString();
+    m_job["attemptId"] = m_jobAttemptId;
+    m_assistantHost.setContextKey(associated?attempt->id+":"+attempt->mode:QStringLiteral("free:%1").arg(static_cast<int>(mode)));
     if(!m_assistantHost.startAsk(text,mode,id)){m_job.clear();m_jobAttemptId.clear();return {{"ok",false},{"error","Could not start assistant"}};}
-    return {{"ok",true},{"jobId",id},{"state","running"}};
+    return {{"ok",true},{"jobId",id},{"state","running"},{"attemptId",m_jobAttemptId}};
 }
 
 void WebBridge::assistantFinished(const QString &id,const AssistantResult &result)
@@ -743,29 +978,34 @@ void WebBridge::assistantFinished(const QString &id,const AssistantResult &resul
     if(m_job.value("jobId").toString()!=id || !jobRunning())return;
     const QString state=result.error==QLatin1String("cancelled")?QStringLiteral("cancelled"):(result.ok?QStringLiteral("done"):QStringLiteral("error"));
     m_job["state"]=state;m_job["reply"]=result.reply;if(!result.ok)m_job["error"]=result.error;
-    if(!m_jobAttemptId.isEmpty() && attemptIsOpen() && m_activeAttempt.id==m_jobAttemptId){
-        if(result.ok)m_activeAttempt.helpHistory.append(QVariantMap{{"kind","coach-reply"},{"text",result.reply}});
-        m_job["attempt"]=attemptToMap(m_activeAttempt);
-        QString error;if(!persistAttempt(&error)&&result.ok){m_job["state"]="error";m_job["error"]=error;}
+    RingAttempt *attempt = findAttempt(m_jobAttemptId);
+    m_job["attemptId"] = m_jobAttemptId;
+    if(attempt && attempt->closingOutcome.isEmpty()){
+        if(result.ok)attempt->helpHistory.append(QVariantMap{{"kind","coach-reply"},{"text",result.reply}});
+        attempt->updatedAt=QDateTime::currentDateTime();
+        m_job["attempt"]=attemptToMap(*attempt);
+        QString error;if(!persistAttempts(&error)&&result.ok){m_job["state"]="error";m_job["error"]=error;}
     }
 }
 QVariantMap WebBridge::assistantJob(){if(m_job.isEmpty())return {{"ok",true},{"state","done"}};QVariantMap out=m_job;out["ok"]=true;return out;}
 QVariantMap WebBridge::assistantCancel(const QVariantMap &payload)
 {
     const QString id=payload.value("jobId").toString();
-    if(m_job.value("jobId").toString()!=id || !jobRunning())return {{"ok",true},{"jobId",id},{"state","cancelled"}};
+    if(m_job.value("jobId").toString()!=id || !jobRunning())return {{"ok",true},{"jobId",id},{"state","cancelled"},{"attemptId",m_jobAttemptId}};
     m_job["state"]="cancelled";
     m_judgeTimeout.stop();
     m_assistantHost.cancel();
     if(m_judgeProcess && m_judgeProcess->state()!=QProcess::NotRunning){
         stopJudgeProcess();
     }
-    const bool hasAttempt=attemptIsOpen() && m_activeAttempt.id==m_jobAttemptId;
-    return {{"ok",true},{"jobId",id},{"state","cancelled"},{"attempt",hasAttempt?QVariant(attemptToMap(m_activeAttempt)):QVariant()}};
+    RingAttempt *attempt = findAttempt(m_jobAttemptId);
+    const bool hasAttempt = attempt && attempt->closingOutcome.isEmpty();
+    return {{"ok",true},{"jobId",id},{"state","cancelled"},{"attemptId",hasAttempt?attempt->id:QString()},{"attempt",hasAttempt?QVariant(attemptToMap(*attempt)):QVariant()}};
 }
 
 QVariantMap WebBridge::ringClose(const QVariantMap &payload)
 {
+    if (!m_attemptsError.isEmpty()) return {{"ok", false}, {"error", m_attemptsError}};
     const QString attemptId = payload.value("attemptId").toString();
     QString outcome = payload.value("outcome").toString().trimmed().toLower();
     QString notes = payload.value("notes").toString().trimmed(); notes.replace(QRegularExpression("[\\r\\n]+")," ");
@@ -773,86 +1013,155 @@ QVariantMap WebBridge::ringClose(const QVariantMap &payload)
     if (m_closedAttemptIds.contains(attemptId)) {
         return {{"ok", false}, {"error", QStringLiteral("attempt already closed")}};
     }
-    if(!m_activeAttempt.closedOutcome.isEmpty() && attemptId==m_activeAttempt.id)return {{"ok",false},{"error","attempt already closed"}};
-    if (m_activeAttempt.id.isEmpty() || (!attemptId.isEmpty() && attemptId != m_activeAttempt.id)) {
+    RingAttempt *attempt = attemptId.isEmpty() ? focusedAttempt() : findAttempt(attemptId);
+    if (!attempt || !attempt->closedOutcome.isEmpty()) {
         return {{"ok", false}, {"error", QStringLiteral("there is no open attempt with that id")}};
     }
-    if(jobRunning() && m_jobAttemptId==m_activeAttempt.id)return {{"ok",false},{"error","Wait for or cancel the running job before closing."}};
+    if(jobRunning() && m_jobAttemptId==attempt->id)return {{"ok",false},{"error","Wait for or cancel the running job before closing."}};
     if (outcome != QLatin1String("pass") && outcome != QLatin1String("partial") && outcome != QLatin1String("fail")) {
         return {{"ok", false}, {"error", QStringLiteral("outcome must be pass, partial, or fail.")}};
     }
     // A check that never ran says nothing about the answer, so no outcome can be
     // recorded from it. Editing the answer clears this feedback and re-enables
     // recording; so does a later check that returns a real verdict.
-    if (m_activeAttempt.feedback.value("failureKind").toString() == QLatin1String("infra")
-        && !m_activeAttempt.feedback.value("verified").toBool()) {
+    if (attempt->feedback.value("failureKind").toString() == QLatin1String("infra")
+        && !attempt->feedback.value("verified").toBool()) {
         return {{"ok", false}, {"error", QStringLiteral("That check did not run. Check again, or save and leave without recording a result.")}};
     }
 
     QString error;
-    if (m_activeAttempt.closingOutcome.isEmpty()) {
-        const bool machineCheck = m_activeAttempt.exercise.value("answerKind") != "explain";
-        if (machineCheck && m_activeAttempt.feedback.value("verified").toBool()) {
-            outcome = m_activeAttempt.feedback.value("outcome").toString();
+    if (attempt->closingOutcome.isEmpty()) {
+        const bool machineCheck = attempt->exercise.value("answerKind") != "explain";
+        if (machineCheck && attempt->feedback.value("verified").toBool()) {
+            outcome = attempt->feedback.value("outcome").toString();
         } else if (machineCheck && outcome == "pass") {
             return {{"ok", false}, {"error", "Check your saved answer before recording a pass."}};
-        } else if (!machineCheck && !m_activeAttempt.checklistShown) {
+        } else if (!machineCheck && !attempt->checklistShown) {
             return {{"ok", false}, {"error", "Review the checklist before recording an outcome."}};
         }
         settleClock();
-        m_activeAttempt.paused = true;
-        m_attemptClock.invalidate();
-        if (payload.contains("notes")) m_activeAttempt.notes = notes;
-        m_activeAttempt.notes = m_activeAttempt.notes.simplified();
-        const ReviewLogEntry entry = buildLogEntry(m_activeAttempt, outcome);
-        SessionRecord record = buildSessionRecord(m_activeAttempt, outcome);
+        attempt->paused = true;
+        if (m_runningAttemptId == attempt->id) { m_runningAttemptId.clear(); m_attemptClock.invalidate(); m_activeRemainderMs = 0; }
+        if (payload.contains("notes")) attempt->notes = notes;
+        attempt->notes = attempt->notes.simplified();
+        const ReviewLogEntry entry = buildLogEntry(*attempt, outcome);
+        SessionRecord record = buildSessionRecord(*attempt, outcome);
         int nextNumber = 1;
         const auto sessions = m_sessionStore.loadSessions(&error);
         if (!error.isEmpty()) return {{"ok", false}, {"error", error}};
         for (const SessionRecord &previous : sessions) {
             if (previous.date == record.date) nextNumber = qMax(nextNumber, previous.sessionNumber + 1);
         }
+        QSet<QString> reserved;
+        const QString dateSuffix = record.date.toString("dd-MM-yyyy") + QStringLiteral(".json");
+        const QDir sessionDir(QDir(m_repoRoot).filePath("Review sessions"));
+        for (const QString &name : sessionDir.entryList({QStringLiteral("session*-%1").arg(dateSuffix)}, QDir::Files)) reserved.insert(name);
+        for (const RingAttempt &other : m_attempts) {
+            if (other.id != attempt->id && !other.closingOutcome.isEmpty() && other.sessionFile.endsWith(dateSuffix)) reserved.insert(other.sessionFile);
+        }
+        while (reserved.contains(QStringLiteral("session%1-%2").arg(nextNumber).arg(dateSuffix))) ++nextNumber;
         record.sessionNumber = nextNumber;
-        m_activeAttempt.sessionFile = QStringLiteral("session%1-%2.json").arg(nextNumber).arg(record.date.toString("dd-MM-yyyy"));
-        m_activeAttempt.closingOutcome = outcome;
-        m_activeAttempt.closingSession = sessionRecordToJson(record);
-        m_activeAttempt.closingLog = AttemptLog::renderEntry(entry);
-        m_activeAttempt.closingSummary = {{"outcome", outcome}, {"verified", m_activeAttempt.feedback.value("verified")},
+        attempt->sessionFile = QStringLiteral("session%1-%2.json").arg(nextNumber).arg(record.date.toString("dd-MM-yyyy"));
+        attempt->closingOutcome = outcome;
+        attempt->closingSession = sessionRecordToJson(record);
+        attempt->closingLog = AttemptLog::renderEntry(entry);
+        attempt->closingSummary = {{"outcome", outcome}, {"verified", attempt->feedback.value("verified")},
             {"nextReview", entry.nextReview}, {"status", entry.status}};
+        attempt->updatedAt = QDateTime::currentDateTime();
     }
     // Freeze both outputs before writing either. A retry reuses the same date,
     // session and log block, including after an interrupted app restart.
-    if (!persistAttempt(&error)) return {{"ok", false}, {"error", error}};
-    const QString sessionPath = QDir(m_repoRoot).filePath("Review sessions/" + m_activeAttempt.sessionFile);
-    if (!m_activeAttempt.sessionWritten) {
+    if (!persistAttempts(&error)) return {{"ok", false}, {"error", error}};
+    const QString sessionPath = QDir(m_repoRoot).filePath("Review sessions/" + attempt->sessionFile);
+    if (!attempt->sessionWritten) {
         QFile existing(sessionPath);
         if (existing.exists()) {
-            if (!existing.open(QIODevice::ReadOnly) || QJsonDocument::fromJson(existing.readAll()).object() != m_activeAttempt.closingSession) {
+            if (!existing.open(QIODevice::ReadOnly) || QJsonDocument::fromJson(existing.readAll()).object() != attempt->closingSession) {
                 return {{"ok", false}, {"error", "The saved session conflicts with this result. Your draft has been kept."}};
             }
         } else {
-            SessionRecord record = sessionRecordFromJson(m_activeAttempt.closingSession);
-            if (!m_sessionStore.saveSession(&record, &error)) return {{"ok", false}, {"error", error}};
-            if (record.fileName != m_activeAttempt.sessionFile) {
-                return {{"ok", false}, {"error", "Another session was saved at the same time. Your result has been kept for recovery."}};
+            // Use this attempt's frozen reservation. The legacy SessionStore
+            // allocator would choose a new number and collide with a different
+            // close that has reserved a name but not written it yet.
+            QSaveFile sessionFile(sessionPath);
+            const QByteArray bytes = QJsonDocument(attempt->closingSession).toJson(QJsonDocument::Indented);
+            if (!sessionFile.open(QIODevice::WriteOnly)
+                || sessionFile.write(bytes) != bytes.size() || !sessionFile.commit()) {
+                return {{"ok", false}, {"error", "Could not save this session. Your result is kept for retry."}};
             }
         }
-        m_activeAttempt.sessionWritten = true;
-        if (!persistAttempt(&error)) return {{"ok", false}, {"error", error}};
+        attempt->sessionWritten = true;
+        if (!persistAttempts(&error)) return {{"ok", false}, {"error", error}};
     }
-    if (!m_activeAttempt.logWritten) {
-        if (!m_attemptLog.appendBlock(m_activeAttempt.closingLog, attemptId, &error)) return {{"ok", false}, {"error", error}};
-        m_activeAttempt.logWritten = true;
-        if (!persistAttempt(&error)) return {{"ok", false}, {"error", error}};
+    if (!attempt->logWritten) {
+        if (!m_attemptLog.appendBlock(attempt->closingLog, attempt->id, &error)) return {{"ok", false}, {"error", error}};
+        attempt->logWritten = true;
+        if (!persistAttempts(&error)) return {{"ok", false}, {"error", error}};
     }
-    m_activeAttempt.closedOutcome = m_activeAttempt.closingOutcome;
-    if (!persistAttempt(&error)) {
-        m_activeAttempt.closedOutcome.clear();
+    attempt->closedOutcome = attempt->closingOutcome;
+    attempt->updatedAt = QDateTime::currentDateTime();
+    if (!persistAttempts(&error)) {
+        attempt->closedOutcome.clear();
         return {{"ok", false}, {"error", error}};
     }
-    m_closedAttemptIds << attemptId;
-    return {{"ok", true}, {"sessionFile", m_activeAttempt.sessionFile},
-        {"reviewLogEntry", m_activeAttempt.closingLog}, {"summary", m_activeAttempt.closingSummary}};
+    m_closedAttemptIds << attempt->id;
+    const QString sessionFile = attempt->sessionFile;
+    const QString closingLog = attempt->closingLog;
+    const QVariantMap closingSummary = attempt->closingSummary;
+    for (int index = 0; index < m_attempts.size(); ++index) {
+        if (m_attempts.at(index).id == attempt->id) { m_attempts.removeAt(index); break; }
+    }
+    QString cleanupError;
+    if (!persistAttempts(&cleanupError)) qWarning().noquote() << "Could not drop the closed attempt:" << cleanupError;
+    return {{"ok", true}, {"sessionFile", sessionFile},
+        {"reviewLogEntry", closingLog}, {"summary", closingSummary}};
+}
+
+// Removing an unfinished attempt writes no session record and no review-log
+// entry: it only ends a draft the learner no longer wants. A result that is
+// mid-save must finish first, so a discard can never erase evidence.
+QVariantMap WebBridge::ringDiscard(const QVariantMap &payload)
+{
+    if (!m_attemptsError.isEmpty()) return {{"ok", false}, {"error", m_attemptsError}};
+    const QString attemptId = payload.value("attemptId").toString();
+    RingAttempt *attempt = findAttempt(attemptId);
+    if (!attempt) {
+        return {{"ok", false}, {"error", QStringLiteral("there is no open attempt with that id")}};
+    }
+    if (!attempt->closingOutcome.isEmpty()) {
+        return {{"ok", false}, {"error", QStringLiteral("Finish saving this result before discarding it.")}};
+    }
+    if (!attempt->closedOutcome.isEmpty()) {
+        return {{"ok", false}, {"error", QStringLiteral("attempt already closed")}};
+    }
+    settleClock();
+    const QList<RingAttempt> previousAttempts = m_attempts;
+    const QString previousRunningId = m_runningAttemptId;
+    const bool previousClockValid = m_attemptClock.isValid();
+    const qint64 previousRemainder = m_activeRemainderMs;
+    if (m_runningAttemptId == attemptId) {
+        m_runningAttemptId.clear();
+        m_attemptClock.invalidate();
+        m_activeRemainderMs = 0;
+    }
+    for (int index = 0; index < m_attempts.size(); ++index) {
+        if (m_attempts.at(index).id == attemptId) { m_attempts.removeAt(index); break; }
+    }
+    QString error;
+    if (!persistAttempts(&error)) {
+        m_attempts = previousAttempts;
+        m_runningAttemptId = previousRunningId;
+        m_activeRemainderMs = previousRemainder;
+        if (previousClockValid && !previousRunningId.isEmpty()) m_attemptClock.start();
+        else m_attemptClock.invalidate();
+        return {{"ok", false}, {"error", error}};
+    }
+    // A discarded attempt cannot own a running job: its reply would have no
+    // attempt left to land in, and the single job slot would stay busy.
+    if (jobRunning() && m_jobAttemptId == attemptId) {
+        assistantCancel({{"jobId", m_job.value("jobId")}});
+    }
+    return {{"ok", true}, {"discardedId", attemptId}};
 }
 
 QVariantMap WebBridge::assistantAsk(const QVariantMap &payload)
@@ -867,15 +1176,20 @@ QVariantMap WebBridge::assistantAsk(const QVariantMap &payload)
         return {{"ok", false}, {"reply", QString()}, {"error", QStringLiteral("text is required.")}};
     }
 
-    const bool attemptOpen = attemptIsOpen();
-    if (attemptOpen && !m_activeAttempt.closingOutcome.isEmpty()) return {{"ok", false}, {"error", "Finish saving this result before asking for help."}};
+    const bool explicitAttempt = payload.contains("attemptId");
+    const QString requestedId = payload.value("attemptId").toString();
+    RingAttempt *attempt = explicitAttempt ? findAttempt(requestedId) : focusedAttempt();
+    if (explicitAttempt && (!attempt || !attempt->closedOutcome.isEmpty()))
+        return {{"ok",false},{"reply",QString()},{"error","no open attempt with that id"}};
+    const bool attemptOpen = attempt != nullptr;
+    if (attemptOpen && !attempt->closingOutcome.isEmpty()) return {{"ok", false}, {"error", "Finish saving this result before asking for help."}};
 
     // The gate keys on the attempt's own mode, not on the mode the rail
     // declares. A mock interview holds help behind the Request help button,
     // so any ask arriving through the rail while one is open is refused,
     // whatever mode the request claims: leaving the ring view or a stale
     // second tab must not open an unrecorded help door.
-    if (attemptOpen && m_activeAttempt.mode == QStringLiteral("mock")) {
+    if (attemptOpen && attempt->mode == QStringLiteral("mock")) {
         return {{"ok", false},
                 {"reply", QString()},
                 {"error", QStringLiteral("Help during a mock interview goes through the Request help button, which records it.")}};
@@ -887,15 +1201,16 @@ QVariantMap WebBridge::assistantAsk(const QVariantMap &payload)
     if (attemptOpen) {
         if(jobRunning())return {{"ok",false},{"error","assistant is busy"}};
 
-        const QString context=QStringLiteral("Current exercise: %1\nCode: %2\nAnswer: %3\nLearner question: %4").arg(m_activeAttempt.prompt,m_activeAttempt.exercise.value("code").toString(),m_activeAttempt.answer,text);
-        QVariantMap started=startCoachJob(context,AssistantMode::Practice,"coach");
+        const QString context=QStringLiteral("Current exercise: %1\nCode: %2\nAnswer: %3\nLearner question: %4").arg(attempt->prompt,attempt->exercise.value("code").toString(),attempt->answer,text);
+        QVariantMap started=startCoachJob(context,AssistantMode::Practice,"coach",attempt->id);
         if(!started.value("ok").toBool())return started;
-        ++m_activeAttempt.hintCount;
-        m_activeAttempt.hints<<QStringLiteral("hint at %1").arg(QDateTime::currentDateTime().toString(Qt::ISODate));
-        m_activeAttempt.assisted=true;
-        m_activeAttempt.helpHistory.append(QVariantMap{{"kind","coach-request"},{"text",text}});
-        QString error;if(!persistAttempt(&error)){m_assistantHost.cancel();m_job["state"]="error";m_job["error"]=error;return {{"ok",false},{"error",error}};}
-        m_jobAttemptId=m_activeAttempt.id;m_job["attempt"]=attemptToMap(m_activeAttempt);started["attempt"]=attemptToMap(m_activeAttempt);return started;
+        ++attempt->hintCount;
+        attempt->hints<<QStringLiteral("hint at %1").arg(QDateTime::currentDateTime().toString(Qt::ISODate));
+        attempt->assisted=true;
+        attempt->updatedAt=QDateTime::currentDateTime();
+        attempt->helpHistory.append(QVariantMap{{"kind","coach-request"},{"text",text}});
+        QString error;if(!persistAttempts(&error)){m_assistantHost.cancel();m_job["state"]="error";m_job["error"]=error;return {{"ok",false},{"error",error}};}
+        m_jobAttemptId=attempt->id;m_job["attempt"]=attemptToMap(*attempt);started["attempt"]=attemptToMap(*attempt);started["attemptId"]=attempt->id;return started;
     }
 
     return startCoachJob(text,mode,"coach");
@@ -1010,6 +1325,8 @@ QVariantMap WebBridge::attemptToMap(const RingAttempt &attempt) const
     map["answerRevealed"] = attempt.answerRevealed;
     map["assisted"] = attempt.assisted;
     map["savingResult"] = !attempt.closingOutcome.isEmpty() && attempt.closedOutcome.isEmpty();
+    map["running"] = !attempt.paused && !m_runningAttemptId.isEmpty() && attempt.id == m_runningAttemptId;
+    map["closing"] = !attempt.closingOutcome.isEmpty();
     map["exercise"]=publicExercise(attempt.exercise, !attempt.feedback.isEmpty() || attempt.answerRevealed);
     map["answer"]=attempt.answer;map["notes"]=attempt.notes;map["coachDraft"]=attempt.coachDraft;map["helpHistory"]=attempt.helpHistory;map["paused"]=attempt.paused;map["durationSeconds"]=attempt.durationSeconds;map["remainingSeconds"]=attempt.remainingSeconds;map["elapsedSeconds"]=attempt.elapsedSeconds;map["feedback"]=attempt.feedback.isEmpty()?QVariant():QVariant(attempt.feedback);
     return map;
@@ -1017,20 +1334,22 @@ QVariantMap WebBridge::attemptToMap(const RingAttempt &attempt) const
 
 QVariantMap WebBridge::queueItemToMap(const QueueItem &item) const
 {
-    QVariantMap curated; QString ignored;
-    const bool hasCurated=loadExercise(item.id,&curated,&ignored);
+    const bool hasModule = m_exerciseBank.hasModule(item.id);
     QVariantMap map;
     map["id"] = item.id;
     map["bank"] = item.bank;
-    map["title"] = hasCurated ? curated.value("title",item.title) : item.title;
+    map["title"] = hasModule ? m_exerciseBank.moduleTitle(item.id) : item.title;
     map["prompt"] = item.prompt;
     map["passCondition"] = item.passCondition;
     map["status"] = item.status;
     map["reason"] = item.reason;
     map["reasonCategory"] = item.reasonCategory;
     map["reasonLabel"] = item.reasonLabel;
-    map["answerKind"] = hasCurated ? curated.value("answerKind").toString() : QStringLiteral("explain");
-    if(hasCurated)map["summary"]=curated.value("summary");
+    map["answerKind"] = hasModule ? m_exerciseBank.answerKind(item.id) : QStringLiteral("explain");
+    map["variantCount"] = hasModule ? m_exerciseBank.variantCount(item.id) : 0;
+    if (hasModule) {
+        map["summary"] = m_exerciseBank.moduleSummary(item.id);
+    }
     return map;
 }
 
@@ -1115,6 +1434,9 @@ ReviewLogEntry WebBridge::buildLogEntry(const RingAttempt &attempt, const QStrin
     entry.id = attempt.bankId;
     entry.stage = info.ok ? info.label() : QStringLiteral("unmapped");
     entry.rung = attempt.rung;
+    if (attempt.exercise.contains("moduleId") || m_exerciseBank.hasModule(attempt.bankId)) {
+        entry.exercise = attempt.exercise.value("id").toString();
+    }
     entry.mode = attempt.rowMode.isEmpty() ? QStringLiteral("code") : attempt.rowMode;
     entry.attempt = attempt.isIndependent() ? QStringLiteral("independent") : QStringLiteral("guided");
     entry.result = outcome;
@@ -1302,8 +1624,8 @@ QVariantList WebBridge::sessionsToList(const QList<SessionRecord> &sessions) con
                 title = stored;
             }
             if (title.isEmpty() && bankAttempt) {
-                QVariantMap curated; QString ignored;
-                if (loadExercise(slug, &curated, &ignored)) {
+                QVariantMap curated;
+                if (m_exerciseBank.firstVariant(slug, &curated)) {
                     title = curated.value("title").toString();
                 }
             }
@@ -1341,6 +1663,142 @@ QVariantList WebBridge::sessionsToList(const QList<SessionRecord> &sessions) con
         list.append(map);
     }
     return list;
+}
+
+QVariantMap WebBridge::libraryPayload()
+{
+    QVariantList problems;
+    int solvedCount = 0;
+    for (const Question &question : m_fullCatalog) {
+        if (problems.size() >= 200) break;
+        if (question.solved) ++solvedCount;
+        problems.append(QVariantMap{
+            {"slug", question.slug}, {"title", question.title}, {"category", question.category},
+            {"difficulty", question.difficulty}, {"solved", question.solved},
+            {"submissionCount", question.submissionCount},
+            {"neetcodeUrl", question.neetcodeUrl}, {"leetcodeUrl", question.leetcodeUrl}});
+    }
+
+    QString rowError;
+    QList<BankRow> rows = m_bankQueue.rows(&rowError);
+    QString reviewError;
+    const auto reviewEntries = m_attemptLog.entries(&reviewError);
+    QHash<QString, QString> reviewStatuses;
+    for (const ReviewLogEntry &entry : reviewEntries) if (!entry.id.isEmpty()) reviewStatuses[entry.id] = entry.statusAfter();
+    for (BankRow &row : rows) if (reviewStatuses.contains(row.id)) row.status = reviewStatuses.value(row.id);
+    QVariantList banks;
+    for (const BankRow &row : rows) {
+        if (banks.size() >= 400) break;
+        const bool hasModule = m_exerciseBank.hasModule(row.id);
+        banks.append(QVariantMap{
+            {"id", row.id}, {"bank", row.bank}, {"bankFile", row.bankFile},
+            {"mode", row.mode}, {"difficulty", row.difficulty},
+            {"title", hasModule ? m_exerciseBank.moduleTitle(row.id) : QString()},
+            {"prompt", row.prompt}, {"passCondition", row.passCondition},
+            {"status", row.status}, {"deferred", row.deferred},
+            {"variantCount", hasModule ? m_exerciseBank.variantCount(row.id) : 0},
+            {"exerciseKind", hasModule ? m_exerciseBank.answerKind(row.id) : QString()}});
+    }
+
+    QVariantList lessons;
+    QString lessonsError;
+    QFile lessonIndex(QDir(m_repoRoot).filePath(QStringLiteral("practice/lessons/cpp/index.md")));
+    if (!lessonIndex.open(QIODevice::ReadOnly)) {
+        lessonsError = QStringLiteral("Could not read practice/lessons/cpp/index.md");
+    } else {
+        const QStringList lines = QString::fromUtf8(lessonIndex.readAll()).split(QLatin1Char('\n'));
+        lessonIndex.close();
+        const QRegularExpression entry(QStringLiteral("^\\s*\\d+\\.\\s+(C\\d{2})\\s+(.+?)\\s*$"));
+        const QRegularExpression rungIds(QStringLiteral("`([A-Z]\\d+\\.\\d+)`"));
+        const QRegularExpression rungHeading(QStringLiteral("^##\\s+Rung\\s+([A-Z]\\d+\\.\\d+)\\s*:\\s*(.+?)\\s*$"));
+        for (const QString &line : lines) {
+            const QRegularExpressionMatch match = entry.match(line);
+            if (!match.hasMatch() || lessons.size() >= 40) continue;
+            const QString id = match.captured(1);
+            QString text = match.captured(2).trimmed();
+            QStringList rungs;
+            const QRegularExpressionMatch parentheses = QRegularExpression(QStringLiteral("\\(([^)]*)\\)\\s*$")).match(text);
+            if (parentheses.hasMatch()) {
+                auto idsIt = rungIds.globalMatch(parentheses.captured(1));
+                while (idsIt.hasNext()) rungs << idsIt.next().captured(1);
+                text = text.left(parentheses.capturedStart()).trimmed();
+            }
+            QHash<QString, QString> rungTitles;
+            QFile lessonFile(QDir(m_repoRoot).filePath(QStringLiteral("practice/lessons/cpp/%1.md").arg(id)));
+            if (lessonFile.open(QIODevice::ReadOnly)) {
+                const QStringList lessonLines = QString::fromUtf8(lessonFile.readAll()).split(QLatin1Char('\n'));
+                for (const QString &lessonLine : lessonLines) {
+                    const QRegularExpressionMatch heading = rungHeading.match(lessonLine);
+                    if (heading.hasMatch()) rungTitles.insert(heading.captured(1), heading.captured(2));
+                }
+                lessonFile.close();
+            }
+            QVariantList rungList;
+            for (const QString &rung : rungs) rungList.append(QVariantMap{{"id", rung}, {"title", rungTitles.value(rung)}});
+            lessons.append(QVariantMap{{"id", id}, {"title", text}, {"order", lessons.size() + 1},
+                                       {"bankId", id}, {"rungs", rungList}});
+        }
+        if (lessons.isEmpty()) lessonsError = QStringLiteral("Could not parse any lessons from practice/lessons/cpp/index.md");
+    }
+
+    QVariantMap payload;
+    payload["ok"] = rowError.isEmpty();
+    if (!rowError.isEmpty()) payload["error"] = rowError;
+    if (!lessonsError.isEmpty()) payload["lessonsError"] = lessonsError;
+    payload["problems"] = problems;
+    payload["banks"] = banks;
+    payload["lessons"] = lessons;
+    payload["counts"] = QVariantMap{{"problems", m_fullCatalog.size()}, {"solved", solvedCount},
+                                    {"banks", rows.size()}, {"lessons", lessons.size()}};
+    return payload;
+}
+
+QVariantList WebBridge::anchorRowsFor(const QString &anchors, const QList<BankRow> &rows) const
+{
+    QHash<QString, const BankRow *> byNormalizedId;
+    for (const BankRow &row : rows) {
+        QString normalized = row.id;
+        normalized.remove(QLatin1Char('-'));
+        byNormalizedId.insert(normalized.toUpper(), &row);
+    }
+
+    QStringList wanted;
+    const QRegularExpression through(QStringLiteral("^([A-Z]+)-?(\\d+)\\s+through\\s+([A-Z]+)-?(\\d+)$"),
+                                     QRegularExpression::CaseInsensitiveOption);
+    const QRegularExpression range(QStringLiteral("^([A-Z]+)-?(\\d+)\\s*-\\s*([A-Z]+)-?(\\d+)$"),
+                                   QRegularExpression::CaseInsensitiveOption);
+    for (QString token : anchors.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+        token = token.trimmed();
+        QRegularExpressionMatch match = through.match(token);
+        if (!match.hasMatch()) match = range.match(token);
+        if (!match.hasMatch()) continue;  // "NeetCode 150", "Mixed active banks"
+        const QString startPrefix = match.captured(1);
+        const QString endPrefix = match.captured(3);
+        if (startPrefix.compare(endPrefix, Qt::CaseInsensitive) != 0) continue;
+        const int start = match.captured(2).toInt();
+        const int end = match.captured(4).toInt();
+        const int width = match.captured(2).size();
+        if (end < start || end - start > 200) continue;
+        for (int number = start; number <= end; ++number) {
+            const QString candidate = startPrefix + QString::number(number).rightJustified(width, QLatin1Char('0'));
+            if (!wanted.contains(candidate.toUpper())) wanted << candidate.toUpper();
+        }
+    }
+
+    QVariantList result;
+    for (const QString &candidate : wanted) {
+        if (result.size() >= 60) break;
+        const BankRow *row = byNormalizedId.value(candidate, nullptr);
+        if (!row) continue;
+        const bool hasModule = m_exerciseBank.hasModule(row->id);
+        result.append(QVariantMap{
+            {"id", row->id},
+            {"title", hasModule ? m_exerciseBank.moduleTitle(row->id) : BankQueue::truncateTitle(row->prompt)},
+            {"status", row->status}, {"mode", row->mode},
+            {"variantCount", hasModule ? m_exerciseBank.variantCount(row->id) : 0},
+            {"difficulty", row->difficulty}, {"deferred", row->deferred}});
+    }
+    return result;
 }
 
 TestConfig WebBridge::configFromMap(const QVariantMap &configMap, QString *errorMessage) const

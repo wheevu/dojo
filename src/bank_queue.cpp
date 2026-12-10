@@ -220,6 +220,7 @@ QList<BankRow> BankQueue::rows(QString *errorMessage) const
         row.passCondition = cells.at(2);
         row.status = (cells.size() >= 4 && isStatus(cells.at(3))) ? normalizeStatus(cells.at(3)) : QStringLiteral("new");
         row.mode = modeForRow(row.bank, row.prompt, row.passCondition);
+        row.deferred = row.status == QLatin1String("deferred");
         rows.append(row);
     }
 
@@ -229,7 +230,7 @@ QList<BankRow> BankQueue::rows(QString *errorMessage) const
     const QFileInfoList bankFiles = banksDir.entryInfoList({QStringLiteral("*.md")}, QDir::Files, QDir::Name);
     for (const QFileInfo &bankInfo : bankFiles) {
         const QString fileName = bankInfo.completeBaseName();
-        if (fileName == QLatin1String("index") || fileName == QLatin1String("ai-platform")) {
+        if (fileName == QLatin1String("index")) {
             continue;
         }
 
@@ -283,6 +284,8 @@ QList<BankRow> BankQueue::rows(QString *errorMessage) const
             if (row.mode.isEmpty()) {
                 row.mode = modeForRow(row.bank, row.prompt, row.passCondition);
             }
+            row.deferred = fileName == QLatin1String("ai-platform")
+                || row.status == QLatin1String("deferred");
             rows.append(row);
         }
     }
@@ -326,7 +329,7 @@ QList<QueueItem> BankQueue::rank(const QueueInputs &inputs, int limit, QString *
 
     const QList<BankRow> all = rows(errorMessage);
     for (const BankRow &row : all) {
-        if (row.status == QLatin1String("deferred")) {
+        if (row.deferred || row.status == QLatin1String("deferred")) {
             continue;
         }
 

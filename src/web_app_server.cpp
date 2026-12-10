@@ -2,6 +2,7 @@
 
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QHostAddress>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -217,6 +218,9 @@ QByteArray WebAppServer::handleRequest(const HttpRequest &request)
     if (request.method == "POST" && request.path == "/api/ring/close") {
         return jsonResponse(m_bridge->ringClose(parseJsonBody(request.body).toMap()));
     }
+    if (request.method == "POST" && request.path == "/api/ring/discard") {
+        return jsonResponse(m_bridge->ringDiscard(parseJsonBody(request.body).toMap()));
+    }
     if (request.method == "POST" && request.path == "/api/assistant/ask") {
         return jsonResponse(m_bridge->assistantAsk(parseJsonBody(request.body).toMap()));
     }
@@ -230,7 +234,21 @@ QByteArray WebAppServer::staticResponse(const QString &resourcePath, const QByte
     if (!file.open(QIODevice::ReadOnly)) {
         return errorResponse(404, QStringLiteral("Resource not found."));
     }
-    return buildHttpResponse(200, contentType, file.readAll());
+    QByteArray body = file.readAll();
+    // A restored browser tab can keep an old document alive indefinitely. The
+    // page therefore links its assets with the file mtime, so even that tab
+    // fetches the current stylesheet and script the next time it loads.
+    if (resourcePath == QLatin1String("index.html")) {
+        body.replace("href=\"styles.css\"", "href=\"styles.css?v=" + assetVersion(QStringLiteral("styles.css")) + "\"");
+        body.replace("src=\"app.js\"", "src=\"app.js?v=" + assetVersion(QStringLiteral("app.js")) + "\"");
+    }
+    return buildHttpResponse(200, contentType, body);
+}
+
+QByteArray WebAppServer::assetVersion(const QString &resourcePath) const
+{
+    const QFileInfo info(QDir(m_staticRoot).filePath(resourcePath));
+    return QByteArray::number(info.lastModified().toMSecsSinceEpoch());
 }
 
 QByteArray WebAppServer::jsonResponse(const QVariant &payload, int statusCode) const
